@@ -54,15 +54,24 @@ components/
   ...                          # app compositions (tool-row, loan-status-badge, …)
 convex/
   schema.ts
+  model.ts                     # every literal union (categories, statuses, …) + UI labels
   auth.config.ts               # Clerk issuer for Convex
-  lib/auth.ts                  # requireUser(), requireAdmin(), requireOwner()
+  convex.config.ts             # declares the Convex env vars (push fails if one is unset)
+  lib/auth.ts                  # requireUser(), requireAdmin(), requireOwnedTool()
+  lib/loanRules.ts             # TRANSITIONS table, date rules, availability (pure)
+  lib/lending.ts               # transitionLoan(), withdrawTool() against the database
+  lib/rows.ts                  # read models returned to the UI (tool and loan rows)
   lib/hmac.ts                  # sign/verify helpers (Web Crypto)
   tools.ts                     # queries/mutations for listings
   loans.ts                     # borrow requests, approve/decline, return
   admin.ts                     # admin-only functions
-  notifications.ts             # internal action → n8n webhook
+  notifications.ts             # internal action → n8n webhook, retries
+  integration.ts               # internal functions behind the n8n HTTP endpoints
   http.ts                      # HTTP actions for n8n (overdue list, reminder write-back)
-middleware.ts                  # clerkMiddleware, protects (app) routes
+  seed.ts                      # demo data: npx convex run seed:run
+  *.test.ts                    # convex-test suites (npm test)
+docs/integration.md            # n8n contract: endpoints, signing, payloads, retries
+proxy.ts                       # clerkMiddleware (Next 16 renamed middleware.ts to proxy.ts)
 n8n/
   workflows/                   # exported workflow JSON (no secrets)
   docker-compose.yml           # or at repo root
@@ -75,12 +84,12 @@ DESIGNS.md
 
 ## Domain model (Convex)
 
-- **users**: `clerkId` (indexed), `name`, `email`, `role: "admin" | "user"`, `trustedLender: boolean`.
-- **tools**: `ownerId`, `name`, `category` (a union: `power_tools | garden | kitchen | camping | …`), `condition`, `description`, `status`.
-- **loans** (borrow requests): `toolId`, `borrowerId`, `lenderId`, `startDate`, `endDate`, `status: "pending" | "approved" | "declined" | "returned" | "cancelled"`, `returnedAt?`.
-- **automationEvents** (reminder or notification log): `loanId`, `type: "request_notification" | "overdue_reminder"`, `status`, `idempotencyKey` (indexed, unique by convention), `createdAt`. This drives the bonus "Reminder sent 2 days ago" line in the UI.
+- **users**: `tokenIdentifier` (index `by_token`), `name`, `email` (index `by_email`), `role: "admin" | "user"`, `trustedLender: boolean`.
+- **tools**: `ownerId`, `name`, `category` (`power_tools | hand_tools | garden | kitchen | camping | cleaning | other`), `condition` (`new | good | fair | worn`), `description`. No status field: availability (`available | requested | on_loan`) is derived from loans, so it can't drift.
+- **loans** (borrow requests): `toolId`, `toolName` (snapshot, so history survives a deleted tool), `borrowerId`, `lenderId`, `startDate`, `endDate` (`YYYY-MM-DD`, UTC, inclusive), `status: "pending" | "approved" | "declined" | "cancelled" | "returned"`, `decidedAt?`, `returnedAt?`.
+- **automationEvents** (reminder or notification log): `loanId`, `kind: "request_notification" | "overdue_reminder"`, `status: "sent" | "failed"`, `idempotencyKey` (index `by_key`, one row per key), `attempt?`, `detail?`, `updatedAt`. This drives the bonus "Reminder sent 2 days ago" line in the UI.
 
-Declare every field with `v.*` validators in `schema.ts`. Add indexes for every query pattern (`by_owner`, `by_borrower`, `by_status_endDate`, `by_idempotencyKey`, …). Never call `.filter()` on large tables when an index would do.
+Every literal union lives in `convex/model.ts`. Import it instead of repeating the values. The loan lifecycle is the `TRANSITIONS` table in `convex/lib/loanRules.ts`, and that table is the only place to change it. Declare every field with `v.*` validators in `schema.ts`. Add indexes for every query pattern. Never call `.filter()` on large tables when an index would do.
 
 ---
 
@@ -152,9 +161,11 @@ Convex runs self-hosted in docker compose, so `npx convex env set` targets it th
 docker compose up -d      # n8n on :5678, Convex API on :3210, HTTP actions on :3211, dashboard on :6791
 docker compose exec backend ./generate_admin_key.sh   # admin key for .env.local
 npm install
+npx convex env set …      # the four Convex env vars, before the first push (see README)
 npx convex dev            # push to the self-hosted backend + codegen (keep running)
+npx convex run seed:run   # demo users, tools and loans (idempotent)
 npm run dev               # Next.js on :3000
-npm run lint && npm run typecheck   # must pass before merging into local
+npm run lint && npm run typecheck && npm test   # must pass before merging into local
 ```
 
 ---
@@ -178,7 +189,7 @@ Every read and write in the Next.js app goes through **TanStack Query** (`@tanst
 - Validate every Convex function's arguments with `v.*` validators, and every form with `zod` on the client.
 - Errors: throw `ConvexError` with a short code and message that's safe to show to users. Never leak internal details or stack traces.
 - Don't log personal data (emails, names) in Convex or n8n logs. Log ids instead.
-- Fetch and mutate data only through the custom hooks in `hooks/` (see "Data fetching" below). Use Clerk's `<SignedIn>` / `<SignedOut>` or `useConvexAuth()` for auth state.
+- Fetch and mutate data only through the custom hooks in `hooks/` (see "Data fetching" below). Use Clerk's `<Show when="signed-in">` / `<Show when="signed-out">` (Clerk Core 3 removed `<SignedIn>` and `<SignedOut>`) or `useConvexAuth()` for auth state.
 - Comment the *why*, not the *what*.
 
 ---
