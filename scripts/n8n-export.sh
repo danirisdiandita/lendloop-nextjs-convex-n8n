@@ -7,12 +7,13 @@ cd "$(dirname "$0")/.."
 
 export_workflow() {
   local id=$1 file=$2
-  docker compose exec -T n8n sh -c "n8n export:workflow --id=$id --output=/tmp/$file.json >/dev/null && node -e '
+  docker compose exec -T n8n sh -c "n8n export:workflow --id=$id --output=/tmp/$file.raw.json >/dev/null && node -e '
     const fs = require(\"fs\");
-    const [wf] = [].concat(JSON.parse(fs.readFileSync(\"/tmp/$file.json\", \"utf8\")));
+    const [wf] = [].concat(JSON.parse(fs.readFileSync(\"/tmp/$file.raw.json\", \"utf8\")));
     const { id, name, nodes, connections, settings } = wf;
-    fs.writeFileSync(\"/workflows/$file.json\", JSON.stringify({ id, name, active: false, nodes, connections, settings }, null, 2) + \"\n\");
+    fs.writeFileSync(\"/tmp/$file.json\", JSON.stringify({ id, name, active: false, nodes, connections, settings }, null, 2) + \"\n\");
   '"
+  docker compose cp "n8n:/tmp/$file.json" "n8n/workflows/$file.json"
   echo "exported $id to n8n/workflows/$file.json"
 }
 
