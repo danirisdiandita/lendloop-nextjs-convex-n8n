@@ -47,6 +47,10 @@ services:
       TZ: ${TIMEZONE:-UTC}
       # Webhook nodes then show the URL Convex calls over the compose network, ready to paste into N8N_WEBHOOK_URL.
       N8N_WEBHOOK_URL: http://n8n:5678/
+      # Links in error alerts point here, so a reviewer can open the failed execution from the browser.
+      N8N_EDITOR_BASE_URL: http://127.0.0.1:${N8N_PORT:-5678}/
+      # Mock notifications and alerts also appear in `docker compose logs n8n`.
+      CODE_ENABLE_STDOUT: "true"
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
       NODE_FUNCTION_ALLOW_BUILTIN: crypto
