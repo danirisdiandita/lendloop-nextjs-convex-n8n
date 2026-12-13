@@ -15,7 +15,10 @@ export const store = mutation({
     if (!identity.email) {
       throw appError("INVALID_INPUT", "Your sign-in token has no email. Add it to the Clerk \"convex\" JWT template.");
     }
-    const email = identity.email;
+    if (identity.emailVerified === false) {
+      throw appError("FORBIDDEN", "Verify your email address in Clerk to continue.");
+    }
+    const email = identity.email.toLowerCase();
     const name = (identity.name ?? identity.nickname ?? email.split("@")[0]).trim().slice(0, NAME_MAX);
 
     const existing = await ctx.db
@@ -68,7 +71,7 @@ export const setRole = internalMutation({
   handler: async (ctx, { email, role }) => {
     const user = await ctx.db
       .query("users")
-      .withIndex("by_email", (q) => q.eq("email", email))
+      .withIndex("by_email", (q) => q.eq("email", email.toLowerCase()))
       .unique();
     if (user === null) throw appError("NOT_FOUND", `No user with that email has signed in yet.`);
     await ctx.db.patch(user._id, { role });

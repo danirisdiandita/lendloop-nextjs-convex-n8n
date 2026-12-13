@@ -36,6 +36,20 @@ test("roles come only from the server-side setRole, and sign-in never resets the
   expect((await alice.as.query(api.users.me, {}))?.role).toBe("admin");
 });
 
+test("store refuses an email Clerk has not verified, and stores emails lowercased", async () => {
+  const t = setupBackend();
+  const identity = { subject: "eve", issuer: "https://clerk.test", tokenIdentifier: "https://clerk.test|eve" };
+  await expect(
+    t.withIdentity({ ...identity, email: "Eve@Example.com", emailVerified: false }).mutation(api.users.store, {}),
+  ).rejects.toThrow(/Verify your email/);
+
+  const eve = t.withIdentity({ ...identity, email: "Eve@Example.com", emailVerified: true });
+  await eve.mutation(api.users.store, {});
+  expect((await eve.query(api.users.me, {}))?.email).toBe("eve@example.com");
+  await t.mutation(internal.users.setRole, { email: "EVE@example.com", role: "admin" });
+  expect((await eve.query(api.users.me, {}))?.role).toBe("admin");
+});
+
 test("setRole reports an unknown email", async () => {
   const t = setupBackend();
   await expect(
