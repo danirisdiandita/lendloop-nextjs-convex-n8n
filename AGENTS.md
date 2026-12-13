@@ -197,12 +197,12 @@ Every read and write in the Next.js app goes through **TanStack Query** (`@tanst
 
 ## Required deliverables (keep these up to date)
 
-- [ ] App source code
-- [ ] Exported n8n workflow JSON in `n8n/workflows/`
+- [x] App source code
+- [x] Exported n8n workflow JSON in `n8n/workflows/`
 - [x] `docker-compose.yml` for n8n and self-hosted Convex
-- [ ] `README.md` with: local setup (including n8n), environment variables, architecture (a diagram is welcome), security and data-minimization decisions
-- [ ] A **"Running in production"** note: what you'd change (for example managed secrets, Sentry and Datadog, rate limiting, audit logs, queue-backed retries, n8n in queue mode, backups, CI)
-- [ ] Bonus: recent automation activity shown on each loan
+- [x] `README.md` with: local setup (including n8n), environment variables, architecture (a diagram is welcome), security and data-minimization decisions
+- [x] A **"Running in production"** note: what you'd change (for example managed secrets, Sentry and Datadog, rate limiting, audit logs, queue-backed retries, n8n in queue mode, backups, CI)
+- [x] Bonus: recent automation activity shown on each loan
 
 When behavior, setup or a security decision changes, update the README in the same change.
 
