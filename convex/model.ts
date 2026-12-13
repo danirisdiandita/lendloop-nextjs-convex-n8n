@@ -78,4 +78,5 @@ export const LIMITS = {
   toolNameMax: 80,
   toolDescriptionMax: 500,
   loanDaysMax: 30,
+  requestHorizonDays: 90,
 } as const;

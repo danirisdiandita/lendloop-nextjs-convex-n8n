@@ -10,7 +10,7 @@ import {
   vLoanStatus,
 } from "../model";
 import { toolAvailability } from "./lending";
-import { daysOverdue, nextStatuses, partyOf } from "./loanRules";
+import { daysOverdue, movesFor, partyOf } from "./loanRules";
 
 // Other users appear only by id, display name and trust badge, never by email.
 
@@ -112,7 +112,7 @@ export async function toLoanRow(
       trustedLender: lender?.trustedLender ?? false,
     },
     viewerRole: party ?? "admin",
-    nextStatuses: party === null ? [] : nextStatuses(loan.status, party),
+    nextStatuses: party === null ? [] : movesFor(loan, party, today),
     isOverdue: overdueDays > 0,
     daysOverdue: overdueDays,
     activity: events.map((event) => ({ kind: event.kind, status: event.status, at: event.updatedAt })),

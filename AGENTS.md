@@ -105,6 +105,7 @@ Every literal union lives in `convex/model.ts`. Import it instead of repeating t
 - Roles are assigned on the server (seed script, Clerk `publicMetadata` copied into Convex, or an admin mutation). A user can never grant themselves a role.
 - Use `internalQuery`, `internalMutation` and `internalAction` for anything that isn't called from the browser. HTTP actions call internal functions only.
 - Validate state transitions (for example, only `pending → approved | declined`, and only `approved → returned`). Reject overlapping approved date ranges for the same tool.
+- Borrow requests start today or within 90 days and last at most 30 days. A borrower has one live pending request per tool. A pending request whose start date has passed can be declined or cancelled but not approved, and it no longer marks the tool as requested.
 - **Public page data:** a dedicated query returns available tools with **name and category only**, never the owner's identity, email or description.
 - Hiding a button in the UI is a UX choice, not a security control. The Convex check must exist on its own.
 
@@ -129,7 +130,7 @@ Every literal union lives in `convex/model.ts`. Import it instead of repeating t
 
 ### Reliability
 
-- **Idempotent write-backs:** every reminder write-back carries an `idempotencyKey` (for example `overdue:<loanId>:<YYYY-MM-DD>`). Convex looks it up by index and returns the existing record instead of inserting a duplicate.
+- **Idempotent write-backs:** every reminder write-back carries the `idempotencyKey` `overdue:<loanId>:<YYYY-MM-DD>` for the loan it names. The endpoint refuses any other key, so n8n can't touch Convex's notification rows. Convex looks it up by index and returns the existing record instead of inserting a duplicate.
 - Convex sends outbound webhooks from an **action** scheduled with `ctx.scheduler.runAfter(0, …)` after the mutation commits, so a failed webhook never rolls back the user's action. Retry with backoff and record the outcome in `automationEvents`.
 - In n8n, turn on **Retry On Fail** for HTTP nodes and attach the error workflow. A failure must never pass silently.
 

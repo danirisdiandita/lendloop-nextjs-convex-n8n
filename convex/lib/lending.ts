@@ -1,12 +1,13 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { LoanStatus } from "../model";
-import { rangesOverlap } from "./dates";
+import { rangesOverlap, todayUtc } from "./dates";
 import { appError } from "./errors";
-import { assertTransition, availabilityOf, recipientOf, type Actor } from "./loanRules";
+import { assertTransition, availabilityOf, isLapsedRequest, recipientOf, type Actor } from "./loanRules";
 import { scheduleLoanNotification } from "./notify";
 
-// Finished loans leave these index ranges, so .collect() reads a tool's open loans, never its history.
+// .collect() is bounded: a borrower holds at most one live pending request per tool, and
+// approved loans can't overlap, start more than the request horizon ahead, or reach history.
 export async function loansOfTool(
   ctx: QueryCtx,
   toolId: Id<"tools">,
@@ -24,7 +25,7 @@ export async function toolAvailability(ctx: QueryCtx, toolId: Id<"tools">, today
     loansOfTool(ctx, toolId, "pending"),
   ]);
   return {
-    availability: availabilityOf(approved, pending.length, today),
+    availability: availabilityOf(approved, pending, today),
     bookedRanges: approved.map(({ startDate, endDate }) => ({ startDate, endDate })),
   };
 }
@@ -38,6 +39,9 @@ export async function transitionLoan(
   assertTransition(loan.status, to, actor);
 
   if (to === "approved") {
+    if (isLapsedRequest(loan, todayUtc())) {
+      throw appError("CONFLICT", "This request's start date has passed. Ask the borrower to pick new dates.");
+    }
     const approved = await loansOfTool(ctx, loan.toolId, "approved");
     if (approved.some((other) => rangesOverlap(other, loan))) {
       throw appError("CONFLICT", "These dates overlap a loan you already approved.");

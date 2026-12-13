@@ -62,13 +62,37 @@ describe("request", () => {
     await borrower.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(5), endDate: daysFromToday(6) });
   });
 
-  test("allows overlapping requests from different borrowers but not a duplicate from the same one", async () => {
+  test("allows overlapping requests from different borrowers but one pending request per borrower per tool", async () => {
     const t = setupBackend();
     const { borrower, stranger, toolId } = await lendingScene(t);
     const dates = { toolId, startDate: daysFromToday(1), endDate: daysFromToday(3) };
-    await borrower.as.mutation(api.loans.request, dates);
+    const first = await borrower.as.mutation(api.loans.request, dates);
     await stranger.as.mutation(api.loans.request, dates);
-    await expect(borrower.as.mutation(api.loans.request, dates)).rejects.toThrow(/already asked/);
+    const otherDates = { toolId, startDate: daysFromToday(10), endDate: daysFromToday(11) };
+    await expect(borrower.as.mutation(api.loans.request, otherDates)).rejects.toThrow(/already have a pending request/);
+
+    await borrower.as.mutation(api.loans.cancel, { loanId: first });
+    await expect(borrower.as.mutation(api.loans.request, otherDates)).resolves.toBeDefined();
+  });
+
+  test("a lapsed pending request does not block a new one", async () => {
+    const t = setupBackend();
+    const { borrower, toolId } = await lendingScene(t);
+    await insertLoan(t, { toolId, borrowerId: borrower.id, status: "pending", startDate: daysFromToday(-2), endDate: daysFromToday(1) });
+    await expect(
+      borrower.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(1), endDate: daysFromToday(2) }),
+    ).resolves.toBeDefined();
+  });
+
+  test("a loan can start at most 90 days ahead", async () => {
+    const t = setupBackend();
+    const { borrower, toolId } = await lendingScene(t);
+    await expect(
+      borrower.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(91), endDate: daysFromToday(92) }),
+    ).rejects.toThrow(/at most 90 days from today/);
+    await expect(
+      borrower.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(90), endDate: daysFromToday(91) }),
+    ).resolves.toBeDefined();
   });
 });
 
@@ -124,7 +148,8 @@ describe("transitions", () => {
     const { lender, borrower, stranger, toolId } = await lendingScene(t);
     const chosen = await borrower.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(2), endDate: daysFromToday(4) });
     const overlapping = await stranger.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(4), endDate: daysFromToday(5) });
-    const later = await stranger.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(6), endDate: daysFromToday(7) });
+    const dana = await signUp(t, "Dana");
+    const later = await dana.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(6), endDate: daysFromToday(7) });
 
     await lender.as.mutation(api.loans.approve, { loanId: chosen });
     expect(await statusOf(t, chosen)).toBe("approved");
@@ -139,6 +164,21 @@ describe("transitions", () => {
     await insertLoan(t, { toolId, borrowerId: stranger.id, status: "approved", startDate: daysFromToday(3), endDate: daysFromToday(3) });
     await expect(lender.as.mutation(api.loans.approve, { loanId })).rejects.toThrow(/overlap/);
     expect(await statusOf(t, loanId)).toBe("pending");
+  });
+
+  test("a request whose start date has passed can be declined but not approved", async () => {
+    const t = setupBackend();
+    const { lender, borrower, toolId } = await lendingScene(t);
+    const loanId = await insertLoan(t, { toolId, borrowerId: borrower.id, status: "pending", startDate: daysFromToday(-1), endDate: daysFromToday(2) });
+
+    const [row] = await lender.as.query(api.loans.incoming, {});
+    expect(row.nextStatuses).toEqual(["declined"]);
+    await expect(lender.as.mutation(api.loans.approve, { loanId })).rejects.toThrow(/start date has passed/);
+    const [tool] = await borrower.as.query(api.tools.list, {});
+    expect(tool.availability).toBe("available");
+
+    await lender.as.mutation(api.loans.decline, { loanId });
+    expect(await statusOf(t, loanId)).toBe("declined");
   });
 });
 

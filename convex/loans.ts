@@ -5,7 +5,7 @@ import { requireUser } from "./lib/auth";
 import { rangesOverlap, todayUtc } from "./lib/dates";
 import { appError } from "./lib/errors";
 import { loansOfTool, transitionLoan } from "./lib/lending";
-import { assertRequestDates, partyOf, recipientOf } from "./lib/loanRules";
+import { assertRequestDates, isLapsedRequest, partyOf, recipientOf } from "./lib/loanRules";
 import { scheduleLoanNotification } from "./lib/notify";
 import { toLoanRow, vLoanRow } from "./lib/rows";
 import type { LoanStatus } from "./model";
@@ -51,7 +51,8 @@ export const request = mutation({
     if (tool === null) throw appError("NOT_FOUND", "That tool no longer exists.");
     if (tool.ownerId === user._id) throw appError("FORBIDDEN", "You can't borrow your own tool.");
     const range = { startDate, endDate };
-    assertRequestDates(range, todayUtc());
+    const today = todayUtc();
+    assertRequestDates(range, today);
 
     const [approved, pending] = await Promise.all([
       loansOfTool(ctx, toolId, "approved"),
@@ -60,8 +61,8 @@ export const request = mutation({
     if (approved.some((loan) => rangesOverlap(loan, range))) {
       throw appError("CONFLICT", "Those dates are already booked.");
     }
-    if (pending.some((loan) => loan.borrowerId === user._id && rangesOverlap(loan, range))) {
-      throw appError("CONFLICT", "You already asked to borrow this tool on those dates.");
+    if (pending.some((loan) => loan.borrowerId === user._id && !isLapsedRequest(loan, today))) {
+      throw appError("CONFLICT", "You already have a pending request for this tool. Cancel it to ask for other dates.");
     }
 
     const loanId = await ctx.db.insert("loans", {

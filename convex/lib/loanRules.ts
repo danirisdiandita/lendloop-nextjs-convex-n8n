@@ -1,5 +1,5 @@
 import { LIMITS, LOAN_STATUS_LABELS, type Availability, type LoanStatus } from "../model";
-import { daysBetween, isIsoDate, type DateRange } from "./dates";
+import { addDays, daysBetween, isIsoDate, type DateRange } from "./dates";
 import { appError } from "./errors";
 
 export type Party = "borrower" | "lender";
@@ -55,6 +55,9 @@ export function assertRequestDates(range: DateRange, today: string): void {
   if (range.startDate < today) {
     throw appError("INVALID_INPUT", "The start date can't be in the past.");
   }
+  if (range.startDate > addDays(today, LIMITS.requestHorizonDays)) {
+    throw appError("INVALID_INPUT", `A loan can start at most ${LIMITS.requestHorizonDays} days from today.`);
+  }
   if (daysBetween(range.startDate, range.endDate) + 1 > LIMITS.loanDaysMax) {
     throw appError("INVALID_INPUT", `A loan can last at most ${LIMITS.loanDaysMax} days.`);
   }
@@ -62,19 +65,25 @@ export function assertRequestDates(range: DateRange, today: string): void {
 
 type LoanDates = DateRange & { status: LoanStatus };
 
+// Nothing expires a request whose start date has passed, so it is treated as
+// lapsed: it can't be approved and no longer marks the tool as requested.
+export function isLapsedRequest(loan: LoanDates, today: string): boolean {
+  return loan.status === "pending" && loan.startDate < today;
+}
+
+export function movesFor(loan: LoanDates, actor: Actor, today: string): LoanStatus[] {
+  return nextStatuses(loan.status, actor).filter((to) => to !== "approved" || !isLapsedRequest(loan, today));
+}
+
 export function daysOverdue(loan: LoanDates, today: string): number {
   return loan.status === "approved" && loan.endDate < today ? daysBetween(loan.endDate, today) : 0;
 }
 
 // An approved loan that has started (including an overdue one) means the tool is out.
 // An approved loan that starts later only blocks its own dates.
-export function availabilityOf(
-  approved: DateRange[],
-  pendingCount: number,
-  today: string,
-): Availability {
+export function availabilityOf(approved: DateRange[], pending: DateRange[], today: string): Availability {
   if (approved.some((loan) => loan.startDate <= today)) return "on_loan";
-  if (pendingCount > 0) return "requested";
+  if (pending.some((loan) => loan.startDate >= today)) return "requested";
   return "available";
 }
 
