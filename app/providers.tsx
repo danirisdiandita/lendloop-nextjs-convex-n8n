@@ -7,6 +7,7 @@ import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { ThemeProvider } from "next-themes";
 import { useState, type ReactNode } from "react";
+import { useStoreUserEffect } from "@/hooks/use-current-user";
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 if (!convexUrl) {
@@ -28,6 +29,11 @@ function createQueryClient() {
   return queryClient;
 }
 
+function StoreUser() {
+  useStoreUserEffect();
+  return null;
+}
+
 export function Providers({ children }: { children: ReactNode }) {
   // One QueryClient per mounted tree, so a server render never shares a cache between requests.
   const [queryClient] = useState(createQueryClient);
@@ -36,6 +42,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <ClerkProvider>
       <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
         <QueryClientProvider client={queryClient}>
+          <StoreUser />
           <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
             {children}
           </ThemeProvider>
