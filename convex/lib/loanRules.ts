@@ -79,3 +79,12 @@ export function availabilityOf(
   if (pendingCount > 0) return "requested";
   return "available";
 }
+
+export function partyOf(
+  loan: { borrowerId: string; lenderId: string },
+  userId: string,
+): Party | null {
+  if (loan.borrowerId === userId) return "borrower";
+  if (loan.lenderId === userId) return "lender";
+  return null;
+}
