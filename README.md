@@ -164,7 +164,17 @@ The file is specific to your machine, so keep it out of commits, for example wit
 
 **`n8n execute` fails with "n8n Task Broker's port 5679 is already in use".** The CLI starts its own n8n process, and the running n8n already holds port 5679. Pass `-e N8N_RUNNERS_BROKER_PORT=5681`, as the commands below do.
 
-**The first sign-in shows "Your sign-in token has no email".** The `convex` JWT template in Clerk has no `email` claim. Add it.
+**The first sign-in shows "Your sign-in token has no email".** The `convex` JWT template in Clerk has no `email` claim. In the Clerk dashboard, open **Configure**, then **JWT templates**, then `convex`, and add these claims next to the existing ones:
+
+```json
+{
+  "email": "{{user.primary_email_address}}",
+  "email_verified": "{{user.email_verified}}",
+  "name": "{{user.full_name}}"
+}
+```
+
+Save, then sign out and back in so Clerk issues a new token. `name` is optional. `email_verified` turns on the "verify your email first" check in `users.store`.
 
 **You ran `docker compose down -v`.** The volumes held the Convex instance secret, the Convex data and environment, and the n8n workflows. Repeat steps 3 and 5 to 8.
 
