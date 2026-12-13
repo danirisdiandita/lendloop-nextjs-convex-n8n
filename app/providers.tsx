@@ -7,6 +7,8 @@ import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { ThemeProvider } from "next-themes";
 import { useState, type ReactNode } from "react";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useStoreUserEffect } from "@/hooks/use-current-user";
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -29,6 +31,25 @@ function createQueryClient() {
   return queryClient;
 }
 
+// Clerk's widgets read the same theme tokens as the app, so they follow light and dark too.
+const clerkAppearance = {
+  variables: {
+    colorPrimary: "var(--primary)",
+    colorPrimaryForeground: "var(--primary-foreground)",
+    colorBackground: "var(--popover)",
+    colorForeground: "var(--foreground)",
+    colorMuted: "var(--muted)",
+    colorMutedForeground: "var(--muted-foreground)",
+    colorInput: "var(--background)",
+    colorInputForeground: "var(--foreground)",
+    colorBorder: "var(--border)",
+    colorRing: "var(--ring)",
+    colorDanger: "var(--destructive)",
+    borderRadius: "0.375rem",
+    fontFamily: "var(--font-inter)",
+  },
+};
+
 function StoreUser() {
   useStoreUserEffect();
   return null;
@@ -39,12 +60,13 @@ export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(createQueryClient);
 
   return (
-    <ClerkProvider>
+    <ClerkProvider appearance={clerkAppearance}>
       <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
         <QueryClientProvider client={queryClient}>
           <StoreUser />
           <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
-            {children}
+            <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+            <Toaster position="bottom-right" />
           </ThemeProvider>
         </QueryClientProvider>
       </ConvexProviderWithClerk>
