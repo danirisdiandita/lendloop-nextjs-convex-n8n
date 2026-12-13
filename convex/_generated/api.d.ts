@@ -9,14 +9,20 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as http from "../http.js";
+import type * as integration from "../integration.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_automation from "../lib/automation.js";
 import type * as lib_dates from "../lib/dates.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_hmac from "../lib/hmac.js";
 import type * as lib_lending from "../lib/lending.js";
 import type * as lib_loanRules from "../lib/loanRules.js";
+import type * as lib_notify from "../lib/notify.js";
 import type * as lib_rows from "../lib/rows.js";
 import type * as loans from "../loans.js";
 import type * as model from "../model.js";
+import type * as notifications from "../notifications.js";
 import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 
@@ -28,14 +34,20 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  http: typeof http;
+  integration: typeof integration;
   "lib/auth": typeof lib_auth;
+  "lib/automation": typeof lib_automation;
   "lib/dates": typeof lib_dates;
   "lib/errors": typeof lib_errors;
+  "lib/hmac": typeof lib_hmac;
   "lib/lending": typeof lib_lending;
   "lib/loanRules": typeof lib_loanRules;
+  "lib/notify": typeof lib_notify;
   "lib/rows": typeof lib_rows;
   loans: typeof loans;
   model: typeof model;
+  notifications: typeof notifications;
   tools: typeof tools;
   users: typeof users;
 }>;

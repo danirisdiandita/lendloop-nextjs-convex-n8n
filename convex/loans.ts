@@ -5,7 +5,8 @@ import { requireUser } from "./lib/auth";
 import { rangesOverlap, todayUtc } from "./lib/dates";
 import { appError } from "./lib/errors";
 import { loansOfTool, transitionLoan } from "./lib/lending";
-import { assertRequestDates, partyOf } from "./lib/loanRules";
+import { assertRequestDates, partyOf, recipientOf } from "./lib/loanRules";
+import { scheduleLoanNotification } from "./lib/notify";
 import { toLoanRow, vLoanRow } from "./lib/rows";
 import type { LoanStatus } from "./model";
 
@@ -63,7 +64,7 @@ export const request = mutation({
       throw appError("CONFLICT", "You already asked to borrow this tool on those dates.");
     }
 
-    return await ctx.db.insert("loans", {
+    const loanId = await ctx.db.insert("loans", {
       toolId,
       toolName: tool.name,
       borrowerId: user._id,
@@ -72,6 +73,8 @@ export const request = mutation({
       endDate,
       status: "pending",
     });
+    await scheduleLoanNotification(ctx, loanId, "pending", recipientOf("borrower"));
+    return loanId;
   },
 });
 

@@ -3,7 +3,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { LoanStatus } from "../model";
 import { rangesOverlap } from "./dates";
 import { appError } from "./errors";
-import { assertTransition, availabilityOf, type Actor } from "./loanRules";
+import { assertTransition, availabilityOf, recipientOf, type Actor } from "./loanRules";
+import { scheduleLoanNotification } from "./notify";
 
 // Pending and approved loans always move on to a final status, so these index
 // ranges hold only a tool's live loans and stay small.
@@ -46,6 +47,7 @@ export async function transitionLoan(
 
   const now = Date.now();
   await ctx.db.patch(loan._id, to === "returned" ? { status: to, returnedAt: now } : { status: to, decidedAt: now });
+  await scheduleLoanNotification(ctx, loan._id, to, recipientOf(actor));
 
   if (to === "approved") {
     const pending = await loansOfTool(ctx, loan.toolId, "pending");
