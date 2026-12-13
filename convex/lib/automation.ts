@@ -15,8 +15,6 @@ export type UpsertResult =
   | { ok: true; created: boolean; id: Id<"automationEvents"> }
   | { ok: false; error: "key_conflict" };
 
-// One row per idempotency key, so a retry can never add a second reminder.
-// A later "sent" upgrades a "failed" row; nothing downgrades a "sent" row.
 export async function upsertAutomationEvent(
   ctx: MutationCtx,
   outcome: AutomationOutcome,

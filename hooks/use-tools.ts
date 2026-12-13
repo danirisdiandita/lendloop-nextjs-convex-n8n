@@ -12,12 +12,10 @@ export type ToolRow = FunctionReturnType<typeof api.tools.list>[number];
 
 const toastError = (error: unknown) => toast.error(errorMessage(error));
 
-// Public landing page: name and category of tools free right now. No sign-in needed.
 export function usePublicTools() {
   return useQuery(convexQuery(api.tools.listPublic, {}));
 }
 
-// Every tool with derived availability, owner name and trust badge, newest first.
 export function useTools(category?: Category) {
   return useQuery(convexQuery(api.tools.list, useSignedInArgs(category ? { category } : {})));
 }

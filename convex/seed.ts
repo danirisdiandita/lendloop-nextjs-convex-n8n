@@ -4,10 +4,8 @@ import { internalMutation } from "./_generated/server";
 import { addDays, todayUtc } from "./lib/dates";
 import type { Category, Condition, LoanStatus } from "./model";
 
-// Demo data for local development and for testing the n8n workflows:
-//   npx convex run seed:run
-// Inserts directly, so it sends no notifications. One transaction, so it is
-// either fully applied or not at all, and a second run changes nothing.
+// Inserts directly, so no notifications go out. One transaction, so finding one
+// seeded user means the whole seed already ran.
 
 export const SEED_ISSUER = "https://seed.lendloop.local";
 
@@ -27,13 +25,12 @@ const tools: { owner: Person; name: string; category: Category; condition: Condi
   { owner: "carol", name: "Socket set", category: "hand_tools", condition: "worn", description: "Metric, 4 to 24 mm." },
 ];
 
-// Day offsets are relative to the day the seed runs.
-const loans: { tool: string; borrower: Person; status: LoanStatus; from: number; to: number }[] = [
-  { tool: "Cordless drill", borrower: "bob", status: "pending", from: 2, to: 4 },
-  { tool: "Camping stove", borrower: "carol", status: "approved", from: -1, to: 3 },
-  { tool: "Socket set", borrower: "bob", status: "approved", from: -10, to: -3 },
-  { tool: "Pressure washer", borrower: "alice", status: "returned", from: -20, to: -17 },
-  { tool: "Hedge trimmer", borrower: "carol", status: "declined", from: 5, to: 6 },
+const loans: { tool: string; borrower: Person; status: LoanStatus; startInDays: number; endInDays: number }[] = [
+  { tool: "Cordless drill", borrower: "bob", status: "pending", startInDays: 2, endInDays: 4 },
+  { tool: "Camping stove", borrower: "carol", status: "approved", startInDays: -1, endInDays: 3 },
+  { tool: "Socket set", borrower: "bob", status: "approved", startInDays: -10, endInDays: -3 },
+  { tool: "Pressure washer", borrower: "alice", status: "returned", startInDays: -20, endInDays: -17 },
+  { tool: "Hedge trimmer", borrower: "carol", status: "declined", startInDays: 5, endInDays: 6 },
 ];
 
 export const run = internalMutation({
@@ -75,13 +72,13 @@ export const run = internalMutation({
     let overdueLoanId: Id<"loans"> | null = null;
     for (const loan of loans) {
       const tool = toolIds.get(loan.tool)!;
-      const endDate = addDays(today, loan.to);
+      const endDate = addDays(today, loan.endInDays);
       const id = await ctx.db.insert("loans", {
         toolId: tool.id,
         toolName: loan.tool,
         borrowerId: userIds[loan.borrower],
         lenderId: tool.ownerId,
-        startDate: addDays(today, loan.from),
+        startDate: addDays(today, loan.startInDays),
         endDate,
         status: loan.status,
         ...(loan.status === "pending" ? {} : { decidedAt: now }),

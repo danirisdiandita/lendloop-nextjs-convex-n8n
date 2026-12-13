@@ -9,7 +9,6 @@ import { errorMessage } from "@/lib/errors";
 
 export type CurrentUser = NonNullable<FunctionReturnType<typeof api.users.me>>;
 
-// `data` is null while signed out and until the user row exists.
 export function useCurrentUser() {
   return useQuery(convexQuery(api.users.me, {}));
 }
@@ -18,8 +17,6 @@ export function useIsAdmin(): boolean {
   return useCurrentUser().data?.role === "admin";
 }
 
-// Mounted once in app/providers.tsx. Creates the Convex user on first sign-in
-// and syncs name and email from Clerk on every later one.
 export function useStoreUserEffect() {
   const { isAuthenticated } = useConvexAuth();
   const storeUser = useConvexMutation(api.users.store);
@@ -29,8 +26,7 @@ export function useStoreUserEffect() {
   }, [isAuthenticated, storeUser]);
 }
 
-// Args for a signed-in query, or "skip" until the user row exists, so no query
-// runs before users.store has finished.
+// Gate on the user row, not on Clerk auth, because requireUser throws until users.store has run.
 export function useSignedInArgs<Args>(args: Args): Args | "skip" {
   return useCurrentUser().data ? args : "skip";
 }

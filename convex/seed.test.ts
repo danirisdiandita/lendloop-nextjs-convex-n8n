@@ -17,6 +17,6 @@ test("seed is idempotent and includes exactly one overdue loan", async () => {
   }));
   expect(counts).toEqual({ users: 3, tools: 6, loans: 5 });
 
-  const overdue = await t.query(internal.integration.overdueLoans, { asOf: new Date().toISOString().slice(0, 10) });
+  const overdue = await t.query(internal.integration.overdueLoansToRemind, { asOf: new Date().toISOString().slice(0, 10) });
   expect(overdue.map((loan) => loan.loanId)).toEqual([first.overdueLoanId]);
 });

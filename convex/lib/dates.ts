@@ -24,7 +24,6 @@ export function daysBetween(from: string, to: string): number {
 
 export type DateRange = { startDate: string; endDate: string };
 
-// Both ends are inclusive: a loan ending on the 5th blocks one starting on the 5th.
 export function rangesOverlap(a: DateRange, b: DateRange): boolean {
   return a.startDate <= b.endDate && b.startDate <= a.endDate;
 }

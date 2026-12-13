@@ -52,7 +52,6 @@ export const listUsers = query({
   },
 });
 
-// Same rule as an owner deleting: refused while a loan is approved.
 export const removeTool = mutation({
   args: { toolId: v.id("tools") },
   returns: v.null(),

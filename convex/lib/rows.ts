@@ -12,8 +12,7 @@ import {
 import { toolAvailability } from "./lending";
 import { daysOverdue, nextStatuses, partyOf } from "./loanRules";
 
-// Read models returned to the UI. Each one carries exactly what a screen needs
-// and nothing about other users beyond a display name.
+// Other users appear only by id, display name and trust badge, never by email.
 
 const vDateRange = v.object({ startDate: v.string(), endDate: v.string() });
 
@@ -72,8 +71,6 @@ export const vLoanRow = v.object({
   borrower: v.object({ _id: v.id("users"), name: v.string() }),
   lender: v.object({ _id: v.id("users"), name: v.string(), trustedLender: v.boolean() }),
   viewerRole: v.union(v.literal("borrower"), v.literal("lender"), v.literal("admin")),
-  // The statuses the viewer may move this loan to, straight from TRANSITIONS,
-  // so the UI shows exactly the buttons the backend will accept.
   nextStatuses: v.array(vLoanStatus),
   isOverdue: v.boolean(),
   daysOverdue: v.number(),

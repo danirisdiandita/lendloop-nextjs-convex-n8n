@@ -11,14 +11,12 @@ export const MAX_ATTEMPTS = 5;
 const BASE_RETRY_DELAY_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-// 15s, 30s, 60s, 120s between the five attempts.
 export function retryDelayMs(attempt: number): number {
   return BASE_RETRY_DELAY_MS * 2 ** (attempt - 1);
 }
 
-// Other 4xx answers mean the request itself is wrong (a bad signature, a bad
-// payload): sending it again gives the same answer. 404 is retried because n8n
-// answers 404 while the webhook's workflow is inactive.
+// n8n answers 404 while the webhook's workflow is inactive, so 404 is retried. Other 4xx
+// answers mean the request itself is wrong (bad signature or payload), so a retry gets the same answer.
 function isRetryableStatus(status: number): boolean {
   return status >= 500 || status === 404 || status === 408 || status === 429;
 }
@@ -32,7 +30,6 @@ const deliveryArgs = {
   attempt: v.number(),
 };
 
-// Exactly what n8n receives. Nothing else about the loan or either user.
 const vPayload = v.object({
   event: v.union(...Object.values(LOAN_EVENTS).map((event) => v.literal(event))),
   loanId: v.id("loans"),
@@ -50,7 +47,6 @@ const vOutcome = v.union(
 );
 type Outcome = Infer<typeof vOutcome>;
 
-// Null when this event was already delivered, so a duplicate run sends nothing.
 export const payloadFor = internalQuery({
   args: { loanId: v.id("loans"), status: vLoanStatus, recipient: vRecipient },
   returns: v.union(vPayload, v.null()),
@@ -114,8 +110,7 @@ export const deliver = internalAction({
   },
 });
 
-// Records the attempt and queues the next one in a single transaction, so a
-// retry is scheduled if and only if the failure was recorded.
+// The retry is scheduled here, not in `deliver`, so it commits atomically with the recorded failure.
 export const recordAttempt = internalMutation({
   args: { ...deliveryArgs, outcome: vOutcome },
   returns: v.null(),

@@ -6,8 +6,7 @@ import { appError } from "./errors";
 import { assertTransition, availabilityOf, recipientOf, type Actor } from "./loanRules";
 import { scheduleLoanNotification } from "./notify";
 
-// Pending and approved loans always move on to a final status, so these index
-// ranges hold only a tool's live loans and stay small.
+// Finished loans leave these index ranges, so .collect() reads a tool's open loans, never its history.
 export async function loansOfTool(
   ctx: QueryCtx,
   toolId: Id<"tools">,
@@ -57,7 +56,6 @@ export async function transitionLoan(
   }
 }
 
-// Shared by an owner deleting their listing and an admin removing any listing.
 export async function withdrawTool(ctx: MutationCtx, tool: Doc<"tools">): Promise<void> {
   const approved = await loansOfTool(ctx, tool._id, "approved");
   if (approved.length > 0) {

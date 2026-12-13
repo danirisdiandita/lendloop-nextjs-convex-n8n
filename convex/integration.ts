@@ -4,18 +4,13 @@ import { upsertAutomationEvent } from "./lib/automation";
 import { daysBetween } from "./lib/dates";
 import { vAutomationKind, vAutomationStatus } from "./model";
 
-// Internal functions behind the n8n HTTP endpoints in http.ts. The HTTP layer
-// verifies the signature and parses the body before it calls anything here.
-
 const OVERDUE_SCAN_LIMIT = 200;
 
 export function overdueKey(loanId: string, asOf: string): string {
   return `overdue:${loanId}:${asOf}`;
 }
 
-// Approved loans whose end date is before `asOf`, minus those already reminded
-// for `asOf`: a re-run on the same day sends no second reminder.
-export const overdueLoans = internalQuery({
+export const overdueLoansToRemind = internalQuery({
   args: { asOf: v.string() },
   returns: v.array(
     v.object({

@@ -1,7 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-// Redirects signed-out visitors away from the app shell. This is a UX guard only:
-// every Convex function checks identity and roles on its own.
+// A UX guard only. Every Convex function checks identity and roles on its own.
 const isSignedInRoute = createRouteMatcher([
   "/tools(.*)",
   "/listings(.*)",

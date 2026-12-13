@@ -49,7 +49,7 @@ export default defineSchema({
     .index("by_lender", ["lenderId"])
     .index("by_status_endDate", ["status", "endDate"]),
 
-  // One row per idempotency key. A retry updates the row; it never adds one.
+  // Convex has no unique indexes, so upsertAutomationEvent keeps one row per idempotencyKey.
   automationEvents: defineTable({
     loanId: v.id("loans"),
     kind: vAutomationKind,

@@ -8,7 +8,6 @@ export type Party = "borrower" | "lender";
 // loan the lender just approved, and declining requests when a tool is removed.
 export type Actor = Party | "system";
 
-// The whole loan lifecycle. A move that is not listed here is impossible.
 export const TRANSITIONS: Record<LoanStatus, Partial<Record<LoanStatus, readonly Actor[]>>> = {
   pending: { approved: ["lender"], declined: ["lender", "system"], cancelled: ["borrower"] },
   approved: { returned: ["lender", "borrower"] },
@@ -33,7 +32,6 @@ export function assertTransition(from: LoanStatus, to: LoanStatus, actor: Actor)
   }
 }
 
-// Whoever did not act hears about it. A new request comes from the borrower.
 export function recipientOf(actor: Actor): Party {
   return actor === "borrower" ? "lender" : "borrower";
 }

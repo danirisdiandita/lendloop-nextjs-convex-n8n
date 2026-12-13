@@ -4,7 +4,6 @@ import { appError } from "./errors";
 
 type Ctx = QueryCtx | MutationCtx;
 
-// Identity always comes from the verified Clerk token, never from arguments.
 export async function getCurrentUser(ctx: Ctx): Promise<Doc<"users"> | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (identity === null) return null;

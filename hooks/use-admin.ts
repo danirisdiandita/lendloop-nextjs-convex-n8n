@@ -11,8 +11,6 @@ export type AdminUser = FunctionReturnType<typeof api.admin.listUsers>[number];
 
 const toastError = (error: unknown) => toast.error(errorMessage(error));
 
-// Admin queries wait until the viewer is known to be an admin, so a regular
-// user's session never fires a request the backend would refuse.
 function useAdminArgs<Args>(args: Args): Args | "skip" {
   return useCurrentUser().data?.role === "admin" ? args : "skip";
 }

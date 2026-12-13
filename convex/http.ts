@@ -6,9 +6,7 @@ import { addDays, isIsoDate, todayUtc } from "./lib/dates";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyRequest } from "./lib/hmac";
 import { AUTOMATION_KINDS, AUTOMATION_STATUSES } from "./model";
 
-// Endpoints n8n calls. Each request must carry a fresh HMAC signature made with
-// N8N_TO_CONVEX_SECRET; nothing is parsed or run before it is verified.
-// Contract: docs/integration.md.
+// Nothing is parsed or run before the HMAC signature verifies. Contract: docs/integration.md.
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -80,7 +78,7 @@ http.route({
     if (asOf > addDays(today, 1)) {
       return json(400, { error: "invalid_body", issues: [{ path: "asOf", message: "must not be after tomorrow (UTC)" }] });
     }
-    const loans = await ctx.runQuery(internal.integration.overdueLoans, { asOf });
+    const loans = await ctx.runQuery(internal.integration.overdueLoansToRemind, { asOf });
     return json(200, { asOf, loans });
   }),
 });

@@ -1,6 +1,5 @@
-// HMAC-SHA256 request signing shared by both directions of the n8n integration.
-// The signed string is `${timestamp}.${rawBody}`: the timestamp is bound into the
-// signature, so it can't be swapped to replay an old body. See docs/integration.md.
+// The timestamp is signed with the body, so an old body can't be replayed under a fresh
+// timestamp. Contract: docs/integration.md.
 
 export const SIGNATURE_HEADER = "X-LendLoop-Signature";
 export const TIMESTAMP_HEADER = "X-LendLoop-Timestamp";
@@ -24,8 +23,7 @@ export function signRequest(secret: string, timestamp: string, rawBody: string):
   return hmacSha256Hex(secret, `${timestamp}.${rawBody}`);
 }
 
-// Runs in time independent of where the strings differ. A length mismatch
-// returns early: every valid signature is 64 hex characters, so length is public.
+// The early return leaks nothing, because every valid signature is 64 hex characters.
 export function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;

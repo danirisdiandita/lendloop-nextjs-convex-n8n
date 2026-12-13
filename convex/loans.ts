@@ -78,8 +78,6 @@ export const request = mutation({
   },
 });
 
-// The caller's party (borrower or lender) is derived from the loan, and the
-// TRANSITIONS table decides whether that party may make the move.
 async function actOnLoan(ctx: MutationCtx, loanId: Id<"loans">, to: LoanStatus) {
   const user = await requireUser(ctx);
   const loan = await ctx.db.get(loanId);

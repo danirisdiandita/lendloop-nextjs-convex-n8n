@@ -6,8 +6,6 @@ import { vRole } from "./model";
 
 const NAME_MAX = 80;
 
-// Called by the app after every sign-in. Creates the user on first sign-in and
-// keeps name and email in sync with Clerk. Role and trust are never touched here.
 export const store = mutation({
   args: {},
   returns: v.id("users"),
@@ -48,7 +46,6 @@ export const vCurrentUser = v.object({
   trustedLender: v.boolean(),
 });
 
-// Null while signed out, or until `store` has run for this identity.
 export const me = query({
   args: {},
   returns: v.union(vCurrentUser, v.null()),
@@ -65,8 +62,6 @@ export const me = query({
   },
 });
 
-// Roles are granted only from the server side:
-//   npx convex run users:setRole '{"email":"you@example.com","role":"admin"}'
 export const setRole = internalMutation({
   args: { email: v.string(), role: vRole },
   returns: v.object({ userId: v.id("users"), role: vRole }),

@@ -5,7 +5,6 @@ import { daysFromToday, drill, setupBackend, signUp, TEST_SECRETS, type TestBack
 
 type Delivery = { url: string; headers: Headers; body: string };
 
-// Stands in for n8n: answers with the given statuses in order, repeating the last one.
 function fakeN8n(answers: Array<number | "network_error">) {
   const deliveries: Delivery[] = [];
   vi.stubGlobal(

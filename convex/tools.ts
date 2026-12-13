@@ -97,7 +97,6 @@ export const update = mutation({
   },
 });
 
-// Refused while a loan is approved; pending requests are declined and their borrowers told.
 export const remove = mutation({
   args: { toolId: v.id("tools") },
   returns: v.null(),

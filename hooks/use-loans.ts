@@ -10,12 +10,10 @@ export type LoanRow = FunctionReturnType<typeof api.loans.mine>[number];
 
 const toastError = (error: unknown) => toast.error(errorMessage(error));
 
-// Loans where the viewer is the borrower, newest first.
 export function useMyRequests() {
   return useQuery(convexQuery(api.loans.mine, useSignedInArgs({})));
 }
 
-// Loans on the viewer's tools, newest first. Pending ones have nextStatuses ["approved", "declined"].
 export function useIncomingRequests() {
   return useQuery(convexQuery(api.loans.incoming, useSignedInArgs({})));
 }

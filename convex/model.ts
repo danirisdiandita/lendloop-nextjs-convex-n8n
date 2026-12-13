@@ -1,8 +1,5 @@
 import { v, type Infer, type VLiteral, type VUnion } from "convex/values";
 
-// The single source of truth for every fixed set of values. The schema, the
-// function validators, the HTTP boundary and the UI all import from here.
-
 function literals<const T extends readonly [string, ...string[]]>(values: T) {
   return v.union(...values.map((value) => v.literal(value))) as VUnion<
     T[number],
