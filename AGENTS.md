@@ -44,7 +44,11 @@ app/
   (app)/requests/page.tsx      # my requests (as borrower)
   (app)/incoming/page.tsx      # incoming requests (as lender)
   (app)/admin/loans/page.tsx   # admin: all loans
-  ConvexClientProvider.tsx
+  providers.tsx                # ClerkProvider + ConvexProviderWithClerk + QueryClientProvider
+hooks/                         # every data hook lives here (TanStack Query), one file per domain
+  use-tools.ts                 # useAvailableTools(), useMyListings(), useCreateTool(), …
+  use-loans.ts                 # useMyRequests(), useIncomingRequests(), useRequestLoan(), …
+  use-admin.ts                 # useAllLoans(), useRemoveListing(), useSetTrustedLender()
 components/
   ui/                          # shadcn/ui generated components
   ...                          # app compositions (tool-row, loan-status-badge, …)
@@ -155,13 +159,26 @@ npm run lint && npm run typecheck   # must pass before merging into local
 
 ---
 
+## Data fetching: TanStack Query, in custom hooks under `hooks/`
+
+Every read and write in the Next.js app goes through **TanStack Query** (`@tanstack/react-query`), wrapped in a custom hook in `hooks/`. Convex is connected with the official adapter, `@convex-dev/react-query`, so queries stay live: Convex pushes updates into the TanStack cache.
+
+- Set it up once in `app/providers.tsx`: create a `ConvexReactClient` and a `ConvexQueryClient`, then a `QueryClient` whose default `queryFn` and `queryKeyHashFn` come from the `ConvexQueryClient`. Call `convexQueryClient.connect(queryClient)`, and wrap the app in `ClerkProvider` → `ConvexProviderWithClerk` → `QueryClientProvider`.
+- Reads: `useQuery(convexQuery(api.tools.listAvailable, args))`. Pass `"skip"` as args when the hook must wait (for example, until the user is signed in).
+- Writes: `useMutation({ mutationFn: useConvexMutation(api.loans.request) })`. Show errors with a Sonner toast, using the `ConvexError` message.
+- Name hooks after the domain action: `useMyListings`, `useRequestLoan`, `useApproveLoan`. One file per domain (`use-tools.ts`, `use-loans.ts`, `use-admin.ts`). Hooks return TanStack's result objects unchanged, so callers get `data`, `isPending` and `error`.
+- **Components never import from `convex/react` or call `useQuery` / `useMutation` directly.** They only import from `hooks/`. A non-Convex request (rare) also gets a TanStack hook in `hooks/`.
+- Server Components that need data use `fetchQuery` / `preloadQuery` from `convex/nextjs`. That's the only exception to the hooks rule.
+
+---
+
 ## Coding conventions
 
 - Small, focused modules. Keep Convex function files organized by domain (`tools.ts`, `loans.ts`, `admin.ts`).
 - Validate every Convex function's arguments with `v.*` validators, and every form with `zod` on the client.
 - Errors: throw `ConvexError` with a short code and message that's safe to show to users. Never leak internal details or stack traces.
 - Don't log personal data (emails, names) in Convex or n8n logs. Log ids instead.
-- Use the hooks from `convex/react` (`useQuery`, `useMutation`) together with Clerk's `<SignedIn>` / `<SignedOut>` or `useConvexAuth()`.
+- Fetch and mutate data only through the custom hooks in `hooks/` (see "Data fetching" below). Use Clerk's `<SignedIn>` / `<SignedOut>` or `useConvexAuth()` for auth state.
 - Comment the *why*, not the *what*.
 
 ---
