@@ -1,1 +1,3 @@
-# lendloop-nextjs-convex-n8n
+# LendLoop
+
+A neighborhood tool-lending board built with Next.js, Clerk, Convex and n8n. Setup and design notes are being written.
