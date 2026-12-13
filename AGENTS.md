@@ -1,0 +1,268 @@
+# AGENTS.md: LendLoop
+
+LendLoop is a neighborhood tool-lending board. Neighbors list tools they're willing to lend, ask to borrow from each other, and get automatic notifications and reminders sent by n8n.
+
+This repo is a **take-home assignment** for a Full-Stack Developer role. Reviewers grade it on:
+
+1. Code structure and clarity
+2. Security-minded thinking
+3. UX and practicality
+4. Integration design, reliability and error handling (n8n)
+5. Documentation and reasoning
+
+Every change should make at least one of these better. If a choice trades one of them away, say so in the README.
+
+> UI and visual rules (shadcn/ui and Linear-style design) are in `DESIGNS.md`.
+> Git workflow (a temporary worktree per task, merged locally into `local`, never pushed) is at the end of this file. Follow it for every task.
+
+---
+
+## Tech stack (fixed: do not substitute)
+
+| Layer            | Technology                                   | Notes |
+| ---------------- | -------------------------------------------- | ----- |
+| Framework        | **Next.js (App Router)**                     | Server Components by default; `"use client"` only where interactivity needs it. No Pages Router. |
+| Language         | **TypeScript** (`strict: true`)              | No `any`, and no `@ts-ignore` unless it has a justifying comment. |
+| Auth             | **Clerk**                                    | `@clerk/nextjs`, `clerkMiddleware()`, `<ClerkProvider>`, Clerk JWT template named `convex`. |
+| Data and backend | **Convex**                                   | Schema, queries, mutations, actions and HTTP actions. All business rules and access control live here. |
+| Automation       | **n8n** (self-hosted with Docker, or n8n Cloud) | Webhook workflow and daily scheduled workflow, plus an error workflow. |
+| UI               | **shadcn/ui** + Tailwind CSS                  | See `DESIGNS.md`. |
+| Local infra      | **docker-compose**                           | Runs n8n (and its Postgres if used) for local setup. |
+
+Fits the wider role (keep it in mind, but don't add it unless asked): AWS (Lambda, ECS, API Gateway, RDS/DynamoDB, S3, CloudFront, Cognito, Bedrock, CloudTrail), Datadog, Sentry. Mention it in the "Running in production" section of the README, not in the code.
+
+---
+
+## Suggested repo layout
+
+```
+app/
+  (public)/page.tsx            # public landing: tagline + read-only tool list + Clerk sign-in
+  (app)/layout.tsx             # signed-in shell (sidebar)
+  (app)/tools/page.tsx         # all tools, availability, category filter
+  (app)/listings/page.tsx      # my listings
+  (app)/requests/page.tsx      # my requests (as borrower)
+  (app)/incoming/page.tsx      # incoming requests (as lender)
+  (app)/admin/loans/page.tsx   # admin: all loans
+  ConvexClientProvider.tsx
+components/
+  ui/                          # shadcn/ui generated components
+  ...                          # app compositions (tool-row, loan-status-badge, …)
+convex/
+  schema.ts
+  auth.config.ts               # Clerk issuer for Convex
+  lib/auth.ts                  # requireUser(), requireAdmin(), requireOwner()
+  lib/hmac.ts                  # sign/verify helpers (Web Crypto)
+  tools.ts                     # queries/mutations for listings
+  loans.ts                     # borrow requests, approve/decline, return
+  admin.ts                     # admin-only functions
+  notifications.ts             # internal action → n8n webhook
+  http.ts                      # HTTP actions for n8n (overdue list, reminder write-back)
+middleware.ts                  # clerkMiddleware, protects (app) routes
+n8n/
+  workflows/                   # exported workflow JSON (no secrets)
+  docker-compose.yml           # or at repo root
+README.md
+DESIGNS.md
+.env.example                   # every variable, no real values
+```
+
+---
+
+## Domain model (Convex)
+
+- **users**: `clerkId` (indexed), `name`, `email`, `role: "admin" | "user"`, `trustedLender: boolean`.
+- **tools**: `ownerId`, `name`, `category` (a union: `power_tools | garden | kitchen | camping | …`), `condition`, `description`, `status`.
+- **loans** (borrow requests): `toolId`, `borrowerId`, `lenderId`, `startDate`, `endDate`, `status: "pending" | "approved" | "declined" | "returned" | "cancelled"`, `returnedAt?`.
+- **automationEvents** (reminder or notification log): `loanId`, `type: "request_notification" | "overdue_reminder"`, `status`, `idempotencyKey` (indexed, unique by convention), `createdAt`. This drives the bonus "Reminder sent 2 days ago" line in the UI.
+
+Declare every field with `v.*` validators in `schema.ts`. Add indexes for every query pattern (`by_owner`, `by_borrower`, `by_status_endDate`, `by_idempotencyKey`, …). Never call `.filter()` on large tables when an index would do.
+
+---
+
+## Roles and access control (enforced in Convex, not just the UI)
+
+- **Identity comes from `ctx.auth.getUserIdentity()`, never from arguments.** Never accept `userId`, `role` or `ownerId` from the client.
+- Every public query and mutation starts with a guard from `convex/lib/auth.ts`:
+  - `requireUser(ctx)` returns the user record, or throws.
+  - `requireAdmin(ctx)` throws unless `role === "admin"`.
+  - Owner checks: a user may edit or delete only tools where `tool.ownerId === user._id`. They may approve or decline only loans where `loan.lenderId === user._id`, and cancel only loans where `loan.borrowerId === user._id`.
+- **admin** can remove any listing, view all loans, and toggle `trustedLender`.
+- **user** can create, edit and delete their own listings, and act only on loans involving their own tools or their own borrowing.
+- Roles are assigned on the server (seed script, Clerk `publicMetadata` copied into Convex, or an admin mutation). A user can never grant themselves a role.
+- Use `internalQuery`, `internalMutation` and `internalAction` for anything that isn't called from the browser. HTTP actions call internal functions only.
+- Validate state transitions (for example, only `pending → approved | declined`, and only `approved → returned`). Reject overlapping approved date ranges for the same tool.
+- **Public page data:** a dedicated query returns available tools with **name and category only**, never the owner's identity, email or description.
+- Hiding a button in the UI is a UX choice, not a security control. The Convex check must exist on its own.
+
+---
+
+## n8n integration
+
+### Workflows (export to `n8n/workflows/*.json`)
+
+1. **Request notification**: a Webhook trigger. A Convex action posts to it whenever a borrow request is created or changes status. The workflow verifies the HMAC signature, then notifies the relevant user (email, Slack, Discord, or a logged mock).
+2. **Overdue reminders**: a Schedule trigger, daily. It calls the Convex HTTP endpoint to get overdue loans, sends a reminder to each borrower, and posts the reminder status back to Convex.
+3. **Error workflow**: an Error Trigger that logs or alerts on any failed run. Workflows 1 and 2 set it as their error workflow.
+
+### Security, in both directions
+
+- **HMAC-SHA256** over `timestamp + "." + rawBody` with a shared secret. Headers are `X-LendLoop-Signature` and `X-LendLoop-Timestamp`.
+- The receiving side recomputes the signature and compares it in **constant time**. It rejects requests with a bad signature, or a timestamp older than 5 minutes (replay protection).
+- Convex to n8n: Convex signs, and n8n verifies with a Code or Crypto node before doing anything else.
+- n8n to Convex: n8n signs, and the Convex HTTP action verifies before calling any internal function.
+- **Data minimization:** payloads carry only what the step needs (loan id, status, recipient contact, tool name, dates). No full user records and no descriptions.
+- **Secrets live only in Convex environment variables and n8n credentials or environment.** Never put them in code, and never in exported workflow JSON. Check every export before committing (`grep -i secret n8n/workflows`).
+
+### Reliability
+
+- **Idempotent write-backs:** every reminder write-back carries an `idempotencyKey` (for example `overdue:<loanId>:<YYYY-MM-DD>`). Convex looks it up by index and returns the existing record instead of inserting a duplicate.
+- Convex sends outbound webhooks from an **action** scheduled with `ctx.scheduler.runAfter(0, …)` after the mutation commits, so a failed webhook never rolls back the user's action. Retry with backoff and record the outcome in `automationEvents`.
+- In n8n, turn on **Retry On Fail** for HTTP nodes and attach the error workflow. A failure must never pass silently.
+
+---
+
+## Environment variables
+
+Every variable goes in `.env.example` with a comment, and none of them has a real value.
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_CONVEX_URL` | Next.js | Convex deployment URL |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Next.js | Clerk frontend key |
+| `CLERK_SECRET_KEY` | Next.js | Clerk server key |
+| `CLERK_JWT_ISSUER_DOMAIN` | Convex env | Used by `convex/auth.config.ts` |
+| `N8N_WEBHOOK_URL` | Convex env | Request-notification webhook URL |
+| `N8N_TO_CONVEX_SECRET` / `CONVEX_TO_N8N_SECRET` | Convex env + n8n credentials | HMAC shared secrets (one per direction) |
+| `CONVEX_HTTP_URL` | n8n env | Base URL of the Convex HTTP actions (`*.convex.site`) |
+
+Set Convex variables with `npx convex env set NAME value`. They are not read from `.env.local`.
+
+---
+
+## Commands
+
+```bash
+npm install
+npx convex dev            # Convex dev deployment + codegen (keep running)
+npm run dev               # Next.js on :3000
+docker compose up -d      # n8n on :5678
+npm run lint && npm run typecheck   # must pass before merging into local
+```
+
+---
+
+## Coding conventions
+
+- Small, focused modules. Keep Convex function files organized by domain (`tools.ts`, `loans.ts`, `admin.ts`).
+- Validate every Convex function's arguments with `v.*` validators, and every form with `zod` on the client.
+- Errors: throw `ConvexError` with a short code and message that's safe to show to users. Never leak internal details or stack traces.
+- Don't log personal data (emails, names) in Convex or n8n logs. Log ids instead.
+- Use the hooks from `convex/react` (`useQuery`, `useMutation`) together with Clerk's `<SignedIn>` / `<SignedOut>` or `useConvexAuth()`.
+- Comment the *why*, not the *what*.
+
+---
+
+## Required deliverables (keep these up to date)
+
+- [ ] App source code
+- [ ] Exported n8n workflow JSON in `n8n/workflows/`
+- [ ] `docker-compose.yml` for n8n
+- [ ] `README.md` with: local setup (including n8n), environment variables, architecture (a diagram is welcome), security and data-minimization decisions
+- [ ] A **"Running in production"** note: what you'd change (for example managed secrets, Sentry and Datadog, rate limiting, audit logs, queue-backed retries, n8n in queue mode, backups, CI)
+- [ ] Bonus: recent automation activity shown on each loan
+
+When behavior, setup or a security decision changes, update the README in the same change.
+
+---
+
+## Git workflow: a worktree per task, merged locally into `local`
+
+Paths below are relative to this repo's root. Worktrees live outside the repo, in `../.worktrees/lendloop-nextjs-convex-n8n/<slug>`.
+
+### 0. Keep `local` up to date before every task
+
+Every repo always has a `local` branch, and it must hold the newest work from **both** sides:
+
+- `origin/dev`: what has been pushed to the team's dev branch
+- `local`: what has been finished here but not pushed yet
+
+So before every task, and again right before merging a task into `local` (step 2), fetch and bring `origin/dev` into `local`. Never throw away local commits to match the remote, and never reset `local`.
+
+```bash
+git fetch origin --prune
+git rev-parse --verify -q local >/dev/null || git branch local origin/dev 2>/dev/null || git branch local
+
+# where is local checked out (if anywhere)?
+LOCAL_WT=$(git worktree list --porcelain | awk '/^worktree /{w=$2} /^branch refs\/heads\/local$/{print w}')
+
+if git rev-parse --verify -q origin/dev >/dev/null; then
+  if git merge-base --is-ancestor origin/dev local; then
+    :                                            # local already has everything in origin/dev
+  elif git merge-base --is-ancestor local origin/dev; then
+    if [ -n "$LOCAL_WT" ]; then git -C "$LOCAL_WT" merge --ff-only origin/dev
+    else git fetch . origin/dev:local; fi        # local is only behind: fast-forward
+  else                                           # both moved on: merge, never rebase or reset
+    if [ -n "$LOCAL_WT" ]; then
+      git -C "$LOCAL_WT" merge origin/dev
+    else
+      SYNC=../.worktrees/lendloop-nextjs-convex-n8n/_sync-local
+      git worktree add "$SYNC" local && git -C "$SYNC" merge origin/dev
+      # resolve conflicts in $SYNC, commit, then: git worktree remove "$SYNC"
+    fi
+  fi
+else
+  echo "origin/dev does not exist yet; local stays as it is"   # say so to the user
+fi
+```
+
+- Resolve merge conflicts locally, following the same rules as step 2.
+- If `local` is checked out somewhere with uncommitted changes, stop and ask the user. Don't stash or overwrite their work.
+- `origin/dev` is only ever read. **Never push.** The user pushes `local` by hand.
+
+### 1. Every task runs in a temporary git worktree
+
+Never edit the main checkout directly. For each task the user asks for:
+
+```bash
+slug=<short-kebab-task-name>
+WT=../.worktrees/lendloop-nextjs-convex-n8n/$slug
+git worktree add -b task/$slug "$WT" local
+cd "$WT"
+```
+
+Branch from `local`, name the branch `task/<slug>`, and do the work and commits inside the worktree.
+
+### 2. Merge into `local`, and resolve conflicts locally
+
+When the task is done and committed:
+
+```bash
+# first re-run the step 0 sync so local has the latest origin/dev
+# in the worktree: bring in anything that landed on local in the meantime
+git merge local
+# on conflicts: resolve them here, run lint/typecheck, then commit the merge
+
+# back in the main checkout: fast-forward local to the finished task branch
+cd <repo root>
+if [ "$(git branch --show-current)" = "local" ]; then
+  git merge --ff-only task/$slug
+else
+  git fetch . task/$slug:local     # fast-forward only; refuses if local has moved on
+fi
+```
+
+- Resolve every conflict yourself, in the worktree. Never leave `local` half-merged or broken.
+- If the main checkout has uncommitted changes on `local`, stop and ask the user. Don't stash or overwrite their work.
+- Do not push, open a remote PR or merge request, or touch any remote branch.
+
+### 3. Delete the worktree once it is merged
+
+```bash
+git worktree remove "$WT"
+# `git branch -d` checks against the checked-out branch (often main), so verify against local instead
+git merge-base --is-ancestor task/$slug local && git branch -D task/$slug
+git worktree prune
+```
+
+Then tell the user the task is merged into `local` and ready for them to push.
