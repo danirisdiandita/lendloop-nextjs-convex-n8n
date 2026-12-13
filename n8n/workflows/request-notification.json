@@ -1,0 +1,331 @@
+{
+  "id": "LendLoopNotify01",
+  "name": "LendLoop: request notification",
+  "active": false,
+  "nodes": [
+    {
+      "id": "0a000000-0000-4000-8000-000000000001",
+      "name": "Loan event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "7b1f3c52-4a8e-4d2b-9c61-2f0e8a9d4b10",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000002",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Verdicts route the Switch: accepted, duplicate, invalid, unauthorized. Every reason is logged, none is returned to the caller.\nconst crypto = require('crypto');\n\nconst MAX_SKEW_SECONDS = 300;\nconst STATUS_BY_EVENT = {\n  'loan.requested': 'pending',\n  'loan.approved': 'approved',\n  'loan.declined': 'declined',\n  'loan.cancelled': 'cancelled',\n  'loan.returned': 'returned',\n};\n\nconst { headers } = $input.first().json;\nconst secret = $env.CONVEX_TO_N8N_SECRET ?? '';\nconst timestamp = String(headers['x-lendloop-timestamp'] ?? '');\nconst signature = String(headers['x-lendloop-signature'] ?? '').trim().toLowerCase();\n\n// The Webhook node keeps the exact bytes Convex signed (Raw Body option), so nothing is re-serialized.\nlet rawBody = '';\ntry {\n  rawBody = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n} catch {\n  rawBody = '';\n}\n\nfunction signatureMatches() {\n  const expected = crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');\n  return signature.length === expected.length && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));\n}\n\nconst rejection =\n  secret === '' ? 'no_secret'\n  : timestamp === '' || signature === '' ? 'missing_headers'\n  : !/^\\d{1,12}$/.test(timestamp) ? 'bad_timestamp'\n  : Math.abs(Date.now() / 1000 - Number(timestamp)) > MAX_SKEW_SECONDS ? 'stale_timestamp'\n  : !signatureMatches() ? 'bad_signature'\n  : null;\nif (rejection !== null) return [{ json: { verdict: 'unauthorized', reason: rejection } }];\n\nlet payload;\ntry {\n  payload = JSON.parse(rawBody);\n} catch {\n  return [{ json: { verdict: 'invalid', reason: 'invalid_json' } }];\n}\n\nconst isText = (value) => typeof value === 'string' && value.length > 0 && value.length <= 320;\nconst isDay = (value) => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value);\nconst status = STATUS_BY_EVENT[payload?.event];\nconst wellFormed =\n  status !== undefined &&\n  isText(payload.loanId) &&\n  isText(payload.toolName) &&\n  isDay(payload.startDate) &&\n  isDay(payload.endDate) &&\n  isText(payload.recipient?.name) &&\n  isText(payload.recipient?.email) &&\n  payload.idempotencyKey === `${payload.loanId}:${status}`;\nif (!wellFormed) return [{ json: { verdict: 'invalid', reason: 'invalid_body' } }];\n\n// Convex delivers at least once: a lost 2xx makes it resend the same key. Keys are remembered only after a send succeeds.\nconst delivered = $getWorkflowStaticData('global').deliveredKeys ?? {};\nif (delivered[payload.idempotencyKey] !== undefined) {\n  return [{ json: { verdict: 'duplicate', idempotencyKey: payload.idempotencyKey } }];\n}\n\nreturn [{\n  json: {\n    verdict: 'accepted',\n    notification: {\n      event: payload.event,\n      loanId: payload.loanId,\n      toolName: payload.toolName,\n      startDate: payload.startDate,\n      endDate: payload.endDate,\n      recipient: { name: payload.recipient.name, email: payload.recipient.email },\n      idempotencyKey: payload.idempotencyKey,\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000003",
+      "name": "Route by verdict",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0e000000-0000-4000-8000-000000000004",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "accepted",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "accepted"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0e000000-0000-4000-8000-000000000005",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "duplicate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "duplicate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0e000000-0000-4000-8000-000000000006",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "invalid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "invalid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0e000000-0000-4000-8000-000000000007",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "unauthorized",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "unauthorized"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": 3
+        }
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000008",
+      "name": "Send mock notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Mock transport: the log entry below is the delivery. A real sender (Send Email, Slack) replaces this node and gets the full address.\nconst SUBJECT_BY_EVENT = {\n  'loan.requested': (tool) => `New request to borrow your ${tool}`,\n  'loan.approved': (tool) => `Your request for the ${tool} was approved`,\n  'loan.declined': (tool) => `Your request for the ${tool} was declined`,\n  'loan.cancelled': (tool) => `A request for your ${tool} was cancelled`,\n  'loan.returned': (tool) => `The ${tool} was marked returned`,\n};\n\nconst notification = $json.notification;\nconst [user, domain] = notification.recipient.email.split('@');\n\nreturn {\n  json: {\n    mockNotification: {\n      channel: 'email (mock)',\n      to: `${user.slice(0, 1)}***@${domain}`,\n      subject: SUBJECT_BY_EVENT[notification.event](notification.toolName),\n      dates: `${notification.startDate} to ${notification.endDate}`,\n      event: notification.event,\n      loanId: notification.loanId,\n      idempotencyKey: notification.idempotencyKey,\n      sentAt: new Date().toISOString(),\n    },\n  },\n};\n"
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000009",
+      "name": "Remember delivered key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Convex stops resending a key once it records `sent`, so a day of memory covers its whole retry window.\nconst RETENTION_MS = 24 * 60 * 60 * 1000;\n\nconst staticData = $getWorkflowStaticData('global');\nconst now = Date.now();\nconst delivered = Object.fromEntries(\n  Object.entries(staticData.deliveredKeys ?? {}).filter(([, at]) => now - at < RETENTION_MS),\n);\nconst key = $('Verify signature').first().json.notification.idempotencyKey;\ndelivered[key] = now;\nstaticData.deliveredKeys = delivered;\n\nreturn [{ json: { idempotencyKey: key, remembered: Object.keys(delivered).length } }];\n"
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000010",
+      "name": "Respond 200 sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1120,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000011",
+      "name": "Respond 200 duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        680,
+        260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true,\"duplicate\":true}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000012",
+      "name": "Respond 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        680,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"invalid_body\"}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "0a000000-0000-4000-8000-000000000013",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        680,
+        580
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"unauthorized\"}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Loan event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Route by verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by verdict": {
+      "main": [
+        [
+          {
+            "node": "Send mock notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send mock notification": {
+      "main": [
+        [
+          {
+            "node": "Remember delivered key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember delivered key": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoopErrors01"
+  }
+}
