@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import { env, httpAction, type ActionCtx } from "./_generated/server";
 import { addDays, isIsoDate, todayUtc } from "./lib/dates";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyRequest } from "./lib/hmac";
-import { AUTOMATION_KINDS, AUTOMATION_STATUSES } from "./model";
+import { AUTOMATION_STATUSES } from "./model";
 
 // Nothing is parsed or run before the HMAC signature verifies. Contract: docs/integration.md.
 
@@ -23,8 +23,13 @@ function signedEndpoint<T>(
   handle: (ctx: ActionCtx, body: T) => Promise<Response>,
 ) {
   return httpAction(async (ctx, request) => {
+    if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) {
+      return json(413, { error: "payload_too_large" });
+    }
     const rawBody = await request.text();
-    if (rawBody.length > MAX_BODY_BYTES) return json(413, { error: "payload_too_large" });
+    if (new TextEncoder().encode(rawBody).length > MAX_BODY_BYTES) {
+      return json(413, { error: "payload_too_large" });
+    }
 
     const verdict = await verifyRequest({
       secret: env.N8N_TO_CONVEX_SECRET,
@@ -57,13 +62,23 @@ const isoDate = z.string().refine(isIsoDate, "must be a calendar day as YYYY-MM-
 
 const overdueRequest = z.strictObject({ asOf: isoDate.optional() });
 
-const automationEventRequest = z.strictObject({
-  loanId: z.string().min(1).max(64),
-  kind: z.enum(AUTOMATION_KINDS),
-  status: z.enum(AUTOMATION_STATUSES),
-  idempotencyKey: z.string().min(1).max(200),
-  detail: z.string().max(200).optional(),
-});
+// n8n writes back only overdue reminders, and only under the key /n8n/overdue-loans
+// handed out, so it can't touch Convex's own notification rows or another loan's.
+const automationEventRequest = z
+  .strictObject({
+    loanId: z.string().min(1).max(64),
+    kind: z.literal("overdue_reminder"),
+    status: z.enum(AUTOMATION_STATUSES),
+    idempotencyKey: z.string().min(1).max(200),
+    detail: z.string().max(200).optional(),
+  })
+  .refine(
+    ({ loanId, idempotencyKey }) => {
+      const prefix = `overdue:${loanId}:`;
+      return idempotencyKey.startsWith(prefix) && isIsoDate(idempotencyKey.slice(prefix.length));
+    },
+    { path: ["idempotencyKey"], message: "must be overdue:<loanId>:<YYYY-MM-DD>" },
+  );
 
 const http = httpRouter();
 
@@ -87,12 +102,8 @@ http.route({
   path: "/n8n/automation-events",
   method: "POST",
   handler: signedEndpoint("/n8n/automation-events", automationEventRequest, async (ctx, body) => {
-    const result = await ctx.runMutation(internal.integration.recordAutomationEvent, body);
-    if (!result.ok) {
-      return result.error === "unknown_loan"
-        ? json(404, { error: "unknown_loan" })
-        : json(409, { error: "idempotency_key_reused", message: "This key belongs to another loan or kind." });
-    }
+    const result = await ctx.runMutation(internal.integration.recordReminder, body);
+    if (!result.ok) return json(404, { error: "unknown_loan" });
     return json(result.created ? 201 : 200, { created: result.created, id: result.id });
   }),
 });

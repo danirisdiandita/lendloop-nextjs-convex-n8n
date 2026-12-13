@@ -171,6 +171,18 @@ test("a rejected signature (401) is not retried", async () => {
   expect(await eventsFor(t, loanId)).toMatchObject([{ status: "failed", attempt: 1, detail: "http_401" }]);
 });
 
+test("an unset signing secret fails the delivery once, without sending or retrying", async () => {
+  const t = setupBackend();
+  process.env.CONVEX_TO_N8N_SECRET = "";
+  const deliveries = fakeN8n([200]);
+  const { bob, toolId } = await scene(t);
+  const loanId = await bob.as.mutation(api.loans.request, { toolId, startDate: daysFromToday(1), endDate: daysFromToday(2) });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+  expect(deliveries).toHaveLength(0);
+  expect(await eventsFor(t, loanId)).toMatchObject([{ status: "failed", attempt: 1, detail: "signing_failed" }]);
+});
+
 test("an event that was already delivered is never sent again", async () => {
   const t = setupBackend();
   const deliveries = fakeN8n([200]);

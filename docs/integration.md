@@ -99,6 +99,7 @@ The payload has no other fields. Descriptions, owner details and the other party
 | 404 (the workflow is inactive), 408, 429, any 5xx | `failed` | Yes |
 | No answer within 10 seconds, or a network error | `failed`, `detail` `timeout` or `network_error` | Yes |
 | A redirect | `failed` | No. Convex does not follow redirects, so the signed payload can't reach a URL nobody configured |
+| Nothing, because `CONVEX_TO_N8N_SECRET` is empty | `failed`, `detail` `signing_failed` | No. Nothing is sent unsigned |
 
 To make `sent` mean that the notification really went out, set the Webhook node to respond when the last node finishes, or end the workflow with a **Respond to Webhook** node. If the signature check fails, answer 401.
 
@@ -145,11 +146,11 @@ Throwing stops the run and triggers the error workflow. To answer 401 instead, r
 
 Base URL: `CONVEX_HTTP_URL` (`http://backend:3211` inside the compose network, `http://127.0.0.1:3211` from the host). Sign every request with `N8N_TO_CONVEX_SECRET`.
 
-Every endpoint accepts only `POST`, reads a body of at most 16 KB, and rejects unknown fields.
+Every endpoint accepts only `POST`, reads a body of at most 16 KB (counted in bytes), and rejects unknown fields.
 
 | Status | Body | Meaning |
 | --- | --- | --- |
-| 401 | `{"error":"unauthorized"}` | Missing, stale or wrong signature |
+| 401 | `{"error":"unauthorized"}` | Missing, stale or wrong signature, or `N8N_TO_CONVEX_SECRET` is empty on Convex |
 | 400 | `{"error":"invalid_json"}` | The body is not JSON |
 | 400 | `{"error":"invalid_body","issues":[{"path":"asOf","message":"..."}]}` | The body does not match the schema |
 | 413 | `{"error":"payload_too_large"}` | The body is over 16 KB |
@@ -186,7 +187,7 @@ Response `200`:
 }
 ```
 
-Use the returned `asOf` and `idempotencyKey` as they are. The key is `overdue:<loanId>:<asOf>`, so each loan gets at most one reminder per day. A loan whose reminder failed is returned again on the next call for the same day. One call returns at most 200 loans.
+Use the returned `asOf` and `idempotencyKey` as they are. The key is `overdue:<loanId>:<asOf>`, so each loan gets at most one reminder per day. A loan whose reminder failed is returned again on the next call for the same day. One call returns at most 200 loans. Loans already reminded for `asOf` are skipped before that limit, so a call made after the write-backs returns the next batch.
 
 ### POST /n8n/automation-events
 
@@ -207,19 +208,19 @@ Request body:
 | Field | Required | Notes |
 | --- | --- | --- |
 | `loanId` | Yes | From the overdue response |
-| `kind` | Yes | `overdue_reminder` or `request_notification` |
+| `kind` | Yes | Always `overdue_reminder`. Convex records its own notification outcomes |
 | `status` | Yes | `sent` or `failed` |
-| `idempotencyKey` | Yes | 1 to 200 characters. From the overdue response |
+| `idempotencyKey` | Yes | `overdue:<loanId>:<YYYY-MM-DD>` for the `loanId` in the same body. Copy it from the overdue response |
 | `detail` | No | At most 200 characters. A short failure code. Never put names, emails or message text here |
 
 | Status | Body | Meaning |
 | --- | --- | --- |
 | 201 | `{"created":true,"id":"..."}` | First record for this key |
 | 200 | `{"created":false,"id":"..."}` | The key already has a record. Nothing new was created |
+| 400 | `{"error":"invalid_body", ...}` | A field is missing or unknown, or the key is not this loan's overdue key |
 | 404 | `{"error":"unknown_loan"}` | No loan with this id |
-| 409 | `{"error":"idempotency_key_reused", ...}` | The key belongs to another loan or kind |
 
-A repeat with `status: "sent"` upgrades a `failed` record to `sent` and clears its `detail`. Nothing turns a `sent` record back into `failed`. The app shows the latest outcome on the loan, for example "Reminder sent 2 days ago".
+A repeat updates a `failed` record with the new `status` and `detail`, so `sent` clears the failure. Nothing turns a `sent` record back into `failed`. The app shows the latest outcome on the loan, for example "Reminder sent 2 days ago".
 
 ### Sign a request in an n8n Code node
 

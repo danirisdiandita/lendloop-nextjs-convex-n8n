@@ -76,7 +76,12 @@ export const payloadFor = internalQuery({
 async function postToN8n(payload: Payload): Promise<Outcome> {
   const rawBody = JSON.stringify(payload);
   const timestamp = Math.floor(Date.now() / 1000).toString();
-  const signature = await signRequest(env.CONVEX_TO_N8N_SECRET, timestamp, rawBody);
+  let signature: string;
+  try {
+    signature = await signRequest(env.CONVEX_TO_N8N_SECRET, timestamp, rawBody);
+  } catch {
+    return { ok: false, detail: "signing_failed", retryable: false };
+  }
   try {
     const response = await fetch(env.N8N_WEBHOOK_URL, {
       method: "POST",

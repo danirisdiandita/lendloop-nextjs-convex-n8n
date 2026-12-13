@@ -1,4 +1,4 @@
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { AutomationKind, AutomationStatus } from "../model";
 
@@ -11,33 +11,27 @@ export type AutomationOutcome = {
   detail?: string;
 };
 
-export type UpsertResult =
-  | { ok: true; created: boolean; id: Id<"automationEvents"> }
-  | { ok: false; error: "key_conflict" };
-
+// Every key embeds its loan id and kind (`<loanId>:<status>`, `overdue:<loanId>:<day>`),
+// so one key never spans two loans. A `sent` row is final; a repeat updates a `failed` one.
 export async function upsertAutomationEvent(
   ctx: MutationCtx,
   outcome: AutomationOutcome,
-): Promise<UpsertResult> {
+): Promise<{ created: boolean; id: Id<"automationEvents"> }> {
   const existing = await ctx.db
     .query("automationEvents")
     .withIndex("by_key", (q) => q.eq("idempotencyKey", outcome.idempotencyKey))
     .unique();
-
   if (existing === null) {
     const id = await ctx.db.insert("automationEvents", { ...outcome, updatedAt: Date.now() });
-    return { ok: true, created: true, id };
+    return { created: true, id };
   }
-  if (existing.loanId !== outcome.loanId || existing.kind !== outcome.kind) {
-    return { ok: false, error: "key_conflict" };
+  if (existing.status !== "sent") {
+    await ctx.db.patch(existing._id, {
+      status: outcome.status,
+      attempt: outcome.attempt ?? existing.attempt,
+      detail: outcome.detail,
+      updatedAt: Date.now(),
+    });
   }
-  const patch = mergeOutcome(existing, outcome);
-  if (patch !== null) await ctx.db.patch(existing._id, { ...patch, updatedAt: Date.now() });
-  return { ok: true, created: false, id: existing._id };
-}
-
-function mergeOutcome(existing: Doc<"automationEvents">, incoming: AutomationOutcome) {
-  if (existing.status === "sent") return null;
-  if (incoming.status === "failed" && (incoming.attempt ?? 0) <= (existing.attempt ?? 0)) return null;
-  return { status: incoming.status, attempt: incoming.attempt ?? existing.attempt, detail: incoming.detail };
+  return { created: false, id: existing._id };
 }

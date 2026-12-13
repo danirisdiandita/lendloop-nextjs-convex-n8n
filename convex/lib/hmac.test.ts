@@ -31,6 +31,7 @@ test.each([
   ["missing_headers", { signature: null }],
   ["missing_headers", { timestamp: null }],
   ["bad_timestamp", { timestamp: "1.7e9" }],
+  ["no_secret", { secret: "" }],
 ] as const)("rejects with %s", async (reason, override) => {
   const input = { secret, timestamp, signature, rawBody, nowSeconds: 1700000000, ...override };
   expect(await verifyRequest(input)).toEqual({ ok: false, reason });

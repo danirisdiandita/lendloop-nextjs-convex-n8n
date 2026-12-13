@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
+import { OVERDUE_BATCH_SIZE } from "./integration";
 import { signRequest } from "./lib/hmac";
 import { daysFromToday, drill, insertLoan, setupBackend, signUp, TEST_SECRETS, type TestBackend } from "./test.setup";
 
@@ -110,6 +111,24 @@ describe("POST /n8n/overdue-loans", () => {
     expect(tomorrow.loans.map((loan: { loanId: string }) => loan.loanId)).toContain(overdue);
   });
 
+  test("hands out the next batch once n8n has reminded the first one", async () => {
+    const t = setupBackend();
+    const { bob, alice } = await overdueScene(t);
+    const toolId = await alice.as.mutation(api.tools.create, { ...drill, name: "Ladder" });
+    for (let i = 0; i < OVERDUE_BATCH_SIZE; i++) {
+      await insertLoan(t, { toolId, borrowerId: bob.id, status: "approved", startDate: daysFromToday(-9), endDate: daysFromToday(-2) });
+    }
+    const asOf = daysFromToday(0);
+    const first = (await (await post(t, "/n8n/overdue-loans", { asOf })).json()).loans;
+    expect(first).toHaveLength(OVERDUE_BATCH_SIZE);
+    for (const loan of first) {
+      await post(t, "/n8n/automation-events", { loanId: loan.loanId, kind: "overdue_reminder", status: "sent", idempotencyKey: loan.idempotencyKey });
+    }
+    const second = (await (await post(t, "/n8n/overdue-loans", { asOf })).json()).loans;
+    expect(second).toHaveLength(1);
+    expect(first.map((loan: { loanId: string }) => loan.loanId)).not.toContain(second[0].loanId);
+  });
+
   test.each([
     ["malformed JSON", "{not json", "invalid_json"],
     ["an impossible date", { asOf: "2026-02-31" }, "invalid_body"],
@@ -161,22 +180,31 @@ describe("POST /n8n/automation-events", () => {
     expect(response.status).toBe(404);
   });
 
-  test("reusing a key for another loan is a 409", async () => {
+  test("n8n can only write the overdue key of the loan it names, never a notification row", async () => {
     const t = setupBackend();
     const { overdue, bob, alice } = await overdueScene(t);
     const toolId = await alice.as.mutation(api.tools.create, { ...drill, name: "Ladder" });
     const other = await insertLoan(t, { toolId, borrowerId: bob.id, status: "approved", startDate: daysFromToday(-5), endDate: daysFromToday(-2) });
-    const key = `overdue:${overdue}:${daysFromToday(0)}`;
-    await post(t, "/n8n/automation-events", { loanId: overdue, kind: "overdue_reminder", status: "sent", idempotencyKey: key });
-    const response = await post(t, "/n8n/automation-events", { loanId: other, kind: "overdue_reminder", status: "sent", idempotencyKey: key });
-    expect(response.status).toBe(409);
+    const today = daysFromToday(0);
+    const attempts = [
+      { loanId: other, kind: "overdue_reminder", idempotencyKey: `overdue:${overdue}:${today}` },
+      { loanId: overdue, kind: "overdue_reminder", idempotencyKey: `${overdue}:approved` },
+      { loanId: overdue, kind: "request_notification", idempotencyKey: `${overdue}:approved` },
+      { loanId: overdue, kind: "overdue_reminder", idempotencyKey: `overdue:${overdue}:someday` },
+    ];
+    for (const attempt of attempts) {
+      const response = await post(t, "/n8n/automation-events", { ...attempt, status: "sent" });
+      expect(response.status).toBe(400);
+    }
+    const rows = await t.run((ctx) => ctx.db.query("automationEvents").collect());
+    expect(rows).toEqual([]);
   });
 
   test.each([
-    ["a missing field", { kind: "overdue_reminder", status: "sent", idempotencyKey: "k" }],
-    ["an unknown kind", { loanId: "x", kind: "sms", status: "sent", idempotencyKey: "k" }],
-    ["an unknown status", { loanId: "x", kind: "overdue_reminder", status: "maybe", idempotencyKey: "k" }],
-    ["an extra field", { loanId: "x", kind: "overdue_reminder", status: "sent", idempotencyKey: "k", email: "bob@example.com" }],
+    ["a missing field", { kind: "overdue_reminder", status: "sent", idempotencyKey: "overdue:x:2026-12-13" }],
+    ["an unknown kind", { loanId: "x", kind: "sms", status: "sent", idempotencyKey: "overdue:x:2026-12-13" }],
+    ["an unknown status", { loanId: "x", kind: "overdue_reminder", status: "maybe", idempotencyKey: "overdue:x:2026-12-13" }],
+    ["an extra field", { loanId: "x", kind: "overdue_reminder", status: "sent", idempotencyKey: "overdue:x:2026-12-13", email: "bob@example.com" }],
   ])("rejects %s with 400", async (_label, body) => {
     const t = setupBackend();
     const response = await post(t, "/n8n/automation-events", body);

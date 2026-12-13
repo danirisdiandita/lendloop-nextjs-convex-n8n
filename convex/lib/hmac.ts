@@ -33,7 +33,7 @@ export function constantTimeEqual(a: string, b: string): boolean {
 
 export type VerifyResult =
   | { ok: true }
-  | { ok: false; reason: "missing_headers" | "bad_timestamp" | "stale_timestamp" | "bad_signature" };
+  | { ok: false; reason: "no_secret" | "missing_headers" | "bad_timestamp" | "stale_timestamp" | "bad_signature" };
 
 export async function verifyRequest(input: {
   secret: string;
@@ -43,6 +43,7 @@ export async function verifyRequest(input: {
   nowSeconds: number;
 }): Promise<VerifyResult> {
   const { secret, timestamp, signature, rawBody, nowSeconds } = input;
+  if (secret.length === 0) return { ok: false, reason: "no_secret" };
   if (!timestamp || !signature) return { ok: false, reason: "missing_headers" };
   if (!/^\d{1,12}$/.test(timestamp)) return { ok: false, reason: "bad_timestamp" };
   if (Math.abs(nowSeconds - Number(timestamp)) > MAX_CLOCK_SKEW_SECONDS) {
