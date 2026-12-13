@@ -27,7 +27,7 @@ Every change should make at least one of these better. If a choice trades one of
 | Data and backend | **Convex**                                   | Schema, queries, mutations, actions and HTTP actions. All business rules and access control live here. |
 | Automation       | **n8n** (self-hosted with Docker, or n8n Cloud) | Webhook workflow and daily scheduled workflow, plus an error workflow. |
 | UI               | **shadcn/ui** + Tailwind CSS                  | See `DESIGNS.md`. |
-| Local infra      | **docker-compose**                           | Runs n8n (and its Postgres if used) for local setup. |
+| Local infra      | **docker-compose**                           | One `docker-compose.yml` runs n8n and self-hosted Convex (backend and dashboard). No Convex cloud account. Next.js runs on the host. |
 
 Fits the wider role (keep it in mind, but don't add it unless asked): AWS (Lambda, ECS, API Gateway, RDS/DynamoDB, S3, CloudFront, Cognito, Bedrock, CloudTrail), Datadog, Sentry. Mention it in the "Running in production" section of the README, not in the code.
 
@@ -128,25 +128,28 @@ Every variable goes in `.env.example` with a comment, and none of them has a rea
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `NEXT_PUBLIC_CONVEX_URL` | Next.js | Convex deployment URL |
+| `NEXT_PUBLIC_CONVEX_URL` | Next.js | Convex API URL (`http://127.0.0.1:3210` locally) |
+| `CONVEX_SELF_HOSTED_URL` | `.env.local` | Where the Convex CLI pushes functions (`http://127.0.0.1:3210`) |
+| `CONVEX_SELF_HOSTED_ADMIN_KEY` | `.env.local` | Convex CLI admin key, from `docker compose exec backend ./generate_admin_key.sh` |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Next.js | Clerk frontend key |
 | `CLERK_SECRET_KEY` | Next.js | Clerk server key |
 | `CLERK_JWT_ISSUER_DOMAIN` | Convex env | Used by `convex/auth.config.ts` |
-| `N8N_WEBHOOK_URL` | Convex env | Request-notification webhook URL |
-| `N8N_TO_CONVEX_SECRET` / `CONVEX_TO_N8N_SECRET` | Convex env + n8n credentials | HMAC shared secrets (one per direction) |
-| `CONVEX_HTTP_URL` | n8n env | Base URL of the Convex HTTP actions (`*.convex.site`) |
+| `N8N_WEBHOOK_URL` | Convex env | Request-notification webhook URL, in-network (`http://n8n:5678/webhook/<path>`) |
+| `N8N_TO_CONVEX_SECRET` / `CONVEX_TO_N8N_SECRET` | Convex env + Docker `.env` (n8n `$env`) | HMAC shared secrets (one per direction) |
+| `CONVEX_HTTP_URL` | n8n env | Base URL of the Convex HTTP actions, in-network (`http://backend:3211` by default) |
 
-Set Convex variables with `npx convex env set NAME value`. They are not read from `.env.local`.
+Convex runs self-hosted in docker compose, so `npx convex env set` targets it through `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY`. Convex variables are not read from `.env.local`. Docker `.env` holds the n8n secrets, ports, and image tags. Every variable is listed in `.env.example`.
 
 ---
 
 ## Commands
 
 ```bash
+docker compose up -d      # n8n on :5678, Convex API on :3210, HTTP actions on :3211, dashboard on :6791
+docker compose exec backend ./generate_admin_key.sh   # admin key for .env.local
 npm install
-npx convex dev            # Convex dev deployment + codegen (keep running)
+npx convex dev            # push to the self-hosted backend + codegen (keep running)
 npm run dev               # Next.js on :3000
-docker compose up -d      # n8n on :5678
 npm run lint && npm run typecheck   # must pass before merging into local
 ```
 
@@ -167,7 +170,7 @@ npm run lint && npm run typecheck   # must pass before merging into local
 
 - [ ] App source code
 - [ ] Exported n8n workflow JSON in `n8n/workflows/`
-- [ ] `docker-compose.yml` for n8n
+- [x] `docker-compose.yml` for n8n and self-hosted Convex
 - [ ] `README.md` with: local setup (including n8n), environment variables, architecture (a diagram is welcome), security and data-minimization decisions
 - [ ] A **"Running in production"** note: what you'd change (for example managed secrets, Sentry and Datadog, rate limiting, audit logs, queue-backed retries, n8n in queue mode, backups, CI)
 - [ ] Bonus: recent automation activity shown on each loan

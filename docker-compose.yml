@@ -1,0 +1,70 @@
+name: lendloop
+
+services:
+  # Self-hosted Convex, based on get-convex/convex-backend self-hosted/docker/docker-compose.yml.
+  backend:
+    image: ghcr.io/convex/convex-backend:${CONVEX_IMAGE_TAG:-4133a70fbe1fb3565c51e806a362d3c11a4afed4}
+    restart: unless-stopped
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "127.0.0.1:${CONVEX_PORT:-3210}:3210"
+      - "127.0.0.1:${CONVEX_SITE_PORT:-3211}:3211"
+    volumes:
+      - convex_data:/convex/data
+    environment:
+      # Public origins the backend hands out (storage URLs, the dashboard, the CLI). n8n uses the in-network http://backend:3211 instead.
+      CONVEX_CLOUD_ORIGIN: http://127.0.0.1:${CONVEX_PORT:-3210}
+      CONVEX_SITE_ORIGIN: http://127.0.0.1:${CONVEX_SITE_PORT:-3211}
+      DISABLE_BEACON: "true"
+    healthcheck:
+      test: curl -f http://localhost:3210/version
+      interval: 5s
+      start_period: 10s
+
+  dashboard:
+    image: ghcr.io/convex/convex-dashboard:${CONVEX_IMAGE_TAG:-4133a70fbe1fb3565c51e806a362d3c11a4afed4}
+    restart: unless-stopped
+    stop_grace_period: 10s
+    stop_signal: SIGINT
+    ports:
+      - "127.0.0.1:${CONVEX_DASHBOARD_PORT:-6791}:6791"
+    environment:
+      # Read by the browser, so it is the host URL, not http://backend:3210.
+      NEXT_PUBLIC_DEPLOYMENT_URL: http://127.0.0.1:${CONVEX_PORT:-3210}
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  n8n:
+    image: n8nio/n8n:${N8N_IMAGE_TAG:-3.5.6}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env (openssl rand -hex 32)}
+      GENERIC_TIMEZONE: ${TIMEZONE:-UTC}
+      TZ: ${TIMEZONE:-UTC}
+      # Webhook nodes then show the URL Convex calls over the compose network, ready to paste into N8N_WEBHOOK_URL.
+      N8N_WEBHOOK_URL: http://n8n:5678/
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      # Code nodes can't read credentials, so the HMAC secrets reach them through $env.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      CONVEX_TO_N8N_SECRET: ${CONVEX_TO_N8N_SECRET:?set CONVEX_TO_N8N_SECRET in .env (openssl rand -hex 32)}
+      N8N_TO_CONVEX_SECRET: ${N8N_TO_CONVEX_SECRET:?set N8N_TO_CONVEX_SECRET in .env (openssl rand -hex 32)}
+      CONVEX_HTTP_URL: ${CONVEX_HTTP_URL:-http://backend:3211}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5678/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  convex_data:
+  n8n_data:
