@@ -180,13 +180,45 @@ When behavior, setup or a security decision changes, update the README in the sa
 
 Paths below are relative to this repo's root. Worktrees live outside the repo, in `../.worktrees/lendloop-nextjs-convex-n8n/<slug>`.
 
-### 0. A `local` branch must exist
+### 0. Keep `local` up to date before every task
+
+Every repo always has a `local` branch, and it must hold the newest work from **both** sides:
+
+- `origin/dev`: what has been pushed to the team's dev branch
+- `local`: what has been finished here but not pushed yet
+
+So before every task, and again right before merging a task into `local` (step 2), fetch and bring `origin/dev` into `local`. Never throw away local commits to match the remote, and never reset `local`.
 
 ```bash
-git rev-parse --verify local >/dev/null 2>&1 || git branch local   # create from the default branch
+git fetch origin --prune
+git rev-parse --verify -q local >/dev/null || git branch local origin/dev 2>/dev/null || git branch local
+
+# where is local checked out (if anywhere)?
+LOCAL_WT=$(git worktree list --porcelain | awk '/^worktree /{w=$2} /^branch refs\/heads\/local$/{print w}')
+
+if git rev-parse --verify -q origin/dev >/dev/null; then
+  if git merge-base --is-ancestor origin/dev local; then
+    :                                            # local already has everything in origin/dev
+  elif git merge-base --is-ancestor local origin/dev; then
+    if [ -n "$LOCAL_WT" ]; then git -C "$LOCAL_WT" merge --ff-only origin/dev
+    else git fetch . origin/dev:local; fi        # local is only behind: fast-forward
+  else                                           # both moved on: merge, never rebase or reset
+    if [ -n "$LOCAL_WT" ]; then
+      git -C "$LOCAL_WT" merge origin/dev
+    else
+      SYNC=../.worktrees/lendloop-nextjs-convex-n8n/_sync-local
+      git worktree add "$SYNC" local && git -C "$SYNC" merge origin/dev
+      # resolve conflicts in $SYNC, commit, then: git worktree remove "$SYNC"
+    fi
+  fi
+else
+  echo "origin/dev does not exist yet; local stays as it is"   # say so to the user
+fi
 ```
 
-Everything you finish gets merged into `local`. **Never push.** The user pushes `local` by hand.
+- Resolve merge conflicts locally, following the same rules as step 2.
+- If `local` is checked out somewhere with uncommitted changes, stop and ask the user. Don't stash or overwrite their work.
+- `origin/dev` is only ever read. **Never push.** The user pushes `local` by hand.
 
 ### 1. Every task runs in a temporary git worktree
 
@@ -206,6 +238,7 @@ Branch from `local`, name the branch `task/<slug>`, and do the work and commits 
 When the task is done and committed:
 
 ```bash
+# first re-run the step 0 sync so local has the latest origin/dev
 # in the worktree: bring in anything that landed on local in the meantime
 git merge local
 # on conflicts: resolve them here, run lint/typecheck, then commit the merge
