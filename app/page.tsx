@@ -12,7 +12,12 @@ import type { PublicTool } from "@/hooks/use-tools";
 
 async function loadPublicTools(): Promise<PublicTool[] | null> {
   try {
-    return await fetchQuery(api.tools.listPublic, {});
+    // In Docker the browser's Convex URL doesn't reach the backend, so the server uses the in-network one.
+    return await fetchQuery(
+      api.tools.listPublic,
+      {},
+      { url: process.env.CONVEX_SERVER_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL },
+    );
   } catch {
     return null;
   }
