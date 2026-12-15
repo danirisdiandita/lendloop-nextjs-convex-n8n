@@ -38,7 +38,7 @@ The UI uses shadcn/ui and follows the rules in [DESIGNS.md](DESIGNS.md). The eng
 
 ## Run it locally
 
-Docker runs the Convex backend, the Convex dashboard, and n8n. Next.js runs on your machine, and Clerk stays a hosted service. You don't need a Convex cloud account or a tunnel.
+Docker runs the Convex backend, the Convex dashboard, and n8n. Next.js runs on your machine, or as a production build in Docker (see [Production build in Docker](#production-build-in-docker)), and Clerk stays a hosted service. You don't need a Convex cloud account or a tunnel.
 
 ### Prerequisites
 
@@ -139,12 +139,29 @@ Run every command from the repository root.
 | Service | URL | Notes |
 | --- | --- | --- |
 | Next.js app | http://localhost:3000 | `npm run dev` |
+| Next.js app, production build | http://127.0.0.1:3000 | `docker compose --profile prod up -d --build`. Move it with `WEB_PORT` |
 | Convex API | http://127.0.0.1:3210 | Used by the browser, the Next.js server, and the CLI |
 | Convex HTTP actions | http://127.0.0.1:3211 | n8n calls `http://backend:3211` inside the compose network |
 | Convex dashboard | http://127.0.0.1:6791 | Log in with `CONVEX_SELF_HOSTED_ADMIN_KEY` from `.env.local` |
 | n8n editor | http://127.0.0.1:5678 | Asks you to create an owner account on the first visit. Only the execution links in the demo need it |
 
-Every Docker port binds to `127.0.0.1`. To move one, set `N8N_PORT`, `CONVEX_PORT`, `CONVEX_SITE_PORT`, or `CONVEX_DASHBOARD_PORT` in `.env`. If you change `CONVEX_PORT`, change both URLs in `.env.local` too.
+Every Docker port binds to `127.0.0.1`. To move one, set `N8N_PORT`, `CONVEX_PORT`, `CONVEX_SITE_PORT`, `CONVEX_DASHBOARD_PORT`, or `WEB_PORT` in `.env`. If you change `CONVEX_PORT`, change both URLs in `.env.local` too.
+
+### Production build in Docker
+
+The `web` service builds the app with `next build` and runs the standalone server in a container. It sits behind the `prod` profile, so a plain `docker compose up -d` doesn't start it.
+
+1. Add `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` to `.env`. Compose reads only `.env`, not `.env.local`.
+2. Push the Convex functions first (`npx convex dev --once`, step 6 above). The container only serves the app.
+3. Build and start it.
+
+   ```bash
+   docker compose --profile prod up -d --build
+   ```
+
+4. Open http://127.0.0.1:3000.
+
+The container and `npm run dev` both want port 3000, so stop the dev server first or set `WEB_PORT=3100` in `.env`. The browser bundle gets `http://127.0.0.1:${CONVEX_PORT}` at build time. The server reaches Convex at `http://backend:3210` inside the compose network, through `CONVEX_SERVER_URL`. Change a `NEXT_PUBLIC_*` value or `CONVEX_PORT` and you need `--build` again, because those values are baked into the bundle.
 
 ### Troubleshooting
 
@@ -266,7 +283,7 @@ n8n answers `401` with `{"error":"unauthorized"}`. To send a signed request to t
 
 Variables live in three places, in the same order as `.env.example`. None of them has a real value in the repository.
 
-**Docker `.env`**, read by docker compose for n8n and the Convex containers:
+**Docker `.env`**, read by docker compose for n8n, the Convex containers, and the production Next.js container:
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
@@ -278,6 +295,8 @@ Variables live in three places, in the same order as `.env.example`. None of the
 | `CONVEX_PORT` | No, default `3210` | Host port of the Convex API |
 | `CONVEX_SITE_PORT` | No, default `3211` | Host port of the Convex HTTP actions |
 | `CONVEX_DASHBOARD_PORT` | No, default `6791` | Host port of the Convex dashboard |
+| `WEB_PORT` | No, default `3000` | Host port of the production Next.js container (`--profile prod`) |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Only for `--profile prod` | Clerk keys for the production Next.js container. Same values as in `.env.local` |
 | `CONVEX_HTTP_URL` | No, default `http://backend:3211` | Base URL that n8n uses for the Convex HTTP actions |
 | `N8N_IMAGE_TAG` | No, default `3.5.6` | n8n image tag |
 | `CONVEX_IMAGE_TAG` | No, defaults to a pinned commit SHA | One tag for both the backend and dashboard images |
