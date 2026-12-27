@@ -1,0 +1,25 @@
+# env files: .env.example is the only one committed
+.env
+.env.local
+.env*.local
+
+# dependencies
+node_modules
+/.pnp
+.pnp.*
+
+# next.js
+.next
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+
+# testing
+/coverage
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
+.vercel
